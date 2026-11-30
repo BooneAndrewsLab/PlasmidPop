@@ -381,3 +381,5 @@ the Bench, item 49). The rest stand.
 157. [Ask on open: a linear record with features across its end](157-ask-topology.md)
 
 158. [Save warns which features cannot be written as read](158-save-warning.md)
+
+159. [Search findings: site name, sitemap status, open options](159-seo-findings.md)
