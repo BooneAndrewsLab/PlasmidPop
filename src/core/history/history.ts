@@ -23,8 +23,9 @@ export const MAX_STATE_NAME = 100;
 
 /**
  * A named state that has left the steps — the limit dropped the change that
- * led to it — kept whole with its name, what the change was and when, so a
- * name is never lost to the limit (#4).
+ * led to it, or a new change discarded it as a redo step — kept whole with
+ * its name, what the change was and when, so a name is never lost to either
+ * (#4, item 162).
  */
 export interface NamedState<T> {
   readonly name: string;
@@ -118,7 +119,7 @@ export interface HistoryRecord<T> {
   readonly limit: number;
   readonly startedAt: number;
   readonly truncated: boolean;
-  /** Named states no longer among the steps, oldest first (`History.kept`); none when absent. */
+  /** Named states no longer among the steps, in the order they left (`History.kept`); none when absent. */
   readonly kept?: readonly NamedState<T>[];
 }
 
@@ -230,9 +231,11 @@ export class History<T> {
     /** Whether steps older than `limit` were dropped, so step 0 is not the opened state. */
     readonly truncated: boolean,
     /**
-     * Named states whose steps the limit dropped, oldest first. They are
-     * kept whole, outside the undo stack: undo cannot reach them, but they
-     * can be looked at, marked from, or made the present again as a change.
+     * Named states whose steps have left the list, in the order they left:
+     * the limit dropped the step, or it had been undone when a new change
+     * discarded the redo steps (item 162). They are kept whole, outside the
+     * undo stack: undo cannot reach them, but they can be looked at, marked
+     * from, or made the present again as a change.
      */
     readonly kept: readonly NamedState<T>[],
   ) {}
@@ -319,7 +322,8 @@ export class History<T> {
   }
 
   /**
-   * Records `next` as the new present. Discards any redo steps.
+   * Records `next` as the new present. Discards any redo steps, except
+   * that a named one's state goes into `kept` with its name.
    *
    * With a `coalesce` whose `follows` is what the step before offers, the
    * change is folded into that step instead of adding one: the step keeps
@@ -340,6 +344,15 @@ export class History<T> {
     let startedAt = this.startedAt;
     let truncated = this.truncated;
     let kept = this.kept;
+    // The redo steps go, but not a name among them (item 162): a named state
+    // that was undone past is kept as one the limit dropped is. `future` is a
+    // stack, so its last entry is the oldest of them.
+    for (let i = this.future.length - 1; i >= 0; i--) {
+      const e = this.future[i];
+      if (e?.name !== undefined) {
+        kept = [...kept, { name: e.name, label: e.label, at: e.at, state: e.state }];
+      }
+    }
     if (past.length > this.limit) {
       const dropped = past.length - this.limit;
       // A named change leaving the steps takes its state into `kept`: the

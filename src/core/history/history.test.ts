@@ -394,6 +394,39 @@ describe('History names (#4)', () => {
     expect(h.kept.map((k) => k.state)).not.toContain(3);
   });
 
+  it('keeps a named state that was undone when a new change discards the redo steps', () => {
+    let h = History.create(0, { at: 0 });
+    for (let i = 1; i <= 4; i++) h = h.push(i, `step ${i}`, i * 10);
+    h = h.named(2, 'two').named(4, 'four').jumpTo(1);
+    // Still steps while they can be redone.
+    expect(h.kept).toEqual([]);
+    const next = h.push(9, 'nine', 90);
+    expect(next.canRedo).toBe(false);
+    expect(next.size).toBe(2);
+    // The older one first, each with the state its change led to; the
+    // unnamed step 3 is gone as redo steps always were.
+    expect(next.kept).toEqual([
+      { name: 'two', label: 'step 2', at: 20, state: 2 },
+      { name: 'four', label: 'step 4', at: 40, state: 4 },
+    ]);
+    // A named step that is still applied stays a step.
+    const applied = h.named(1, 'one').push(9, 'nine', 90);
+    expect(applied.steps[0]?.name).toBe('one');
+    expect(applied.kept.map((k) => k.name)).toEqual(['two', 'four']);
+    // After those the limit dropped, in the order they left.
+    let limited = History.create(0, { limit: 2, at: 0 });
+    for (let i = 1; i <= 2; i++) limited = limited.push(i, `step ${i}`, i * 10);
+    limited = limited.named(1, 'one').push(3, 'step 3', 30).named(2, 'three');
+    expect(limited.kept.map((k) => k.name)).toEqual(['one']);
+    limited = limited.undo().push(5, 'step 5', 50);
+    expect(limited.kept).toEqual([
+      { name: 'one', label: 'step 1', at: 10, state: 1 },
+      { name: 'three', label: 'step 3', at: 30, state: 3 },
+    ]);
+    // And it comes back through a record.
+    expect(History.fromRecord(next.toRecord()).kept).toEqual(next.kept);
+  });
+
   it('keeps names and kept states through a record', () => {
     let h = History.create(0, { limit: 2, at: 0 });
     h = h.push(1, 'step 1', 10).named(1, 'one');

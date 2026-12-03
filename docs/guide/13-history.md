@@ -66,11 +66,13 @@ count it had then. Only the most recent 200 changes are kept, so in a long
 session the oldest row reads **Oldest kept state** instead.
 
 A [named](#naming-a-state) state is kept even then. When its step goes past
-the 200, it moves to **Named states from before the oldest kept** below the
-list, with its name, what the step was and when. Undo cannot reach it any
-more, but clicking it brings it back as a change of its own (_Back to
-“name”_, which Undo takes back as usual), and its **⋯** menu can rename it,
-mark changes since it, or **Forget** it.
+the 200, it moves to **Named states no longer in the list** below the
+list, with its name, what the step was and when. The same happens to a
+named state you had undone when a new change replaces the undone rows: the
+rows go, the named state stays. Undo cannot reach it any more, but clicking
+it brings it back as a change of its own (_Back to “name”_, which Undo
+takes back as usual), and its **⋯** menu can rename it, mark changes since
+it, or **Forget** it.
 
 ## Runs of typing are one step
 
@@ -97,7 +99,9 @@ Click any row to put the document in that state. Rows below the current one
 are undone to, rows above are redone to; **Latest** at the top of the panel
 redoes everything that was undone. Nothing is thrown away by jumping, so you
 can go back and forth freely. Making a new change from a state in the middle
-does drop the changes above it, exactly as Undo followed by typing does.
+does drop the changes above it, exactly as Undo followed by typing does;
+any of them you had [named](#naming-a-state) is kept, under **Named states
+no longer in the list**.
 
 The selection is cleared on a jump, because positions from the old state may
 not exist in the new one.
@@ -194,7 +198,7 @@ list, and to about 4 MB per document. A long session on a very large
 document can go over that: the oldest rows are then left out of the stored
 copy, and after the next reload the list starts at **Oldest kept state**.
 Named states are kept longest. One whose row is left out comes back under
-**Named states from before the oldest kept**, stored whole, and it counts
+**Named states no longer in the list**, stored whole, and it counts
 towards the 4 MB; to make room for named states, **Since opened** and the
 **on disk** tag give way first. Only when not even the current document
 would fit beside them are named states left out, the oldest first. On a

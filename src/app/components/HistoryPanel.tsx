@@ -238,10 +238,11 @@ export function HistoryPanel() {
       </ol>
       {kept.length > 0 && (
         <>
-          <h4 className="history-panel__subheading">Named states from before the oldest kept</h4>
+          <h4 className="history-panel__subheading">Named states no longer in the list</h4>
           <p className="panel__note">
-            Their steps went past the limit of the list, so Undo cannot reach them; each is kept
-            because it has a name. Click one to bring it back as a change of its own.
+            Their steps have left the list, past its limit or undone and then replaced by a new
+            change, so Undo cannot reach them; each is kept because it has a name. Click one to
+            bring it back as a change of its own.
           </p>
           <ol className="history-panel__list" aria-label="Named states kept">
             {kept.map((k) => (
