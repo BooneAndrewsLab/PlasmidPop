@@ -129,15 +129,39 @@ qualifiers. An `order(...)` stays one, through edits and back out to a file;
 the one location PlasmidPop cannot keep is one operator nested inside the
 other, such as a `join(...)` inside an `order(...)`, which is read as the
 outer one with a warning.
+Some locations say more than a run of bases on one strand, and are kept
+exactly as the file wrote them, through edits and back out to a GenBank or
+GenPept file and a share link:
+
+- `bond(...)` and `site(...)`, the Bond, Het and Site features of a protein
+  record (`bond(16,46)`, `join(bond(8),bond(15))`). The bonded residues are
+  drawn as the feature's pieces.
+- A remote part, from another record (`join(136..202,AF032048.1:67..345)`),
+  and a `gap(...)` inside a location (`join(1..5,gap(10),20..30)`). Only the
+  parts on this sequence are drawn.
+- A trans-spliced location, with parts on both strands
+  (`join(complement(69611..69724),139856..140650)`). It opens with a warning:
+  it is drawn and translated as if all on the forward strand, but saved as
+  read.
+- An uncertain end, `(10.20)..30`, `10..(20.30)` or `one-of(1,5)..20`. The
+  feature is drawn over its widest extent.
+
+These follow the feature when it moves: an insertion upstream writes
+`bond(26)` for what was `bond(24)`, and reversing the sequence turns each part
+over where it stands. An edit that changes what the location means — a part
+deleted, the strand or `join`/`order` changed, a range with an uncertain end
+made longer or shorter — writes the location plainly from what is drawn instead, and a
+piece cut out of such a feature is written plainly too. In the feature editor
+the location shows as read; typing a new one replaces it.
+
 A feature whose location uses syntax PlasmidPop cannot represent is
-skipped, with a warning that names the syntax and the line: `bond(...)` and
-`site(...)` (the Bond, Het and Site features of a protein record), `gap(...)`,
-`one-of(...)`, an uncertain end such as `(10.20)..30` or `1..?`, a `<` or `>`
-in the wrong place (`5..<12`), negative coordinates, and remote
-(`ACCESSION:1..10`) locations. When more than five features of one kind are
-skipped, the first five get a warning each and one more says how many were
-left out. A location is never read as something else: the feature is dropped
-rather than moved.
+skipped, with a warning that names the syntax and the line: an unknown end
+(`1..?`), a single uncertain position (`(5.10)`), a `<` or `>` in the wrong
+place (`5..<12`), negative coordinates, and a location with no part on this
+sequence (only remote parts, or only a `gap(...)`). When more than five
+features of one kind are skipped, the first five get a warning each and one
+more says how many were left out. A location is never read as something else:
+the feature is dropped rather than moved.
 A download writes a standard GenBank flat file that other programs can read.
 Anything PlasmidPop does not understand in a record is reported as a warning
 in the status bar rather than silently dropped. So is a record that
@@ -518,21 +542,18 @@ The dot after the document name means it has changed since the last download.
 
 #### Features that are not written as they were read
 
-Two kinds of location cannot be kept as the file wrote them. A trans-spliced
-one, `join(complement(69611..69724),139856..140650)`, is read with a warning
-and kept on the forward strand, so the download writes
-`join(69611..69724,139856..140650)`; a remote one, `join(136..202,AF032048.1:67..345)`,
-points into another record and the whole feature is left out at open. When you
-download a GenBank file from a document that was opened with either, a notice
-says so after the save: `Saved. 2 features can't be written exactly as read:
-CDS rps12 (trans-spliced, written on the forward strand); gene x (not read, so
-not written).` It names up to five features and then how many more, stays for
-a few seconds and has **Dismiss**. A document without such features, and any
-download that is not GenBank (FASTA, FASTQ, the protein FASTA), gets no
-notice. The notice comes from what was read when the file was opened, so it
-stays after you edit or delete that feature, and a document opened again from
-this browser's storage does not have it. Keeping these locations exactly is a
-separate piece of work (#466).
+A feature skipped at open (see [Formats](#formats): a location with no part
+on this sequence, such as `AF032048.1:67..345` alone, or syntax PlasmidPop
+cannot represent) is not in the document, so it is not in the download. When
+you download a GenBank file from a document that was opened with one, a notice
+says so after the save: `Saved. 1 feature can't be written exactly as read:
+gene x (not read, so not written).` It names up to five features and then how
+many more, stays for a few seconds and has **Dismiss**. A document without
+such features, and any download that is not GenBank (FASTA, FASTQ, the protein
+FASTA), gets no notice. The notice comes from what was read when the file was
+opened, and a document opened again from this browser's storage does not
+have it. Trans-spliced features and remote parts beside a local one are
+written exactly as read, so they are not in it.
 
 ### Downloading in Firefox and Safari
 
@@ -597,7 +618,10 @@ lineage, database links), a molecule type SnapGene cannot keep (`mRNA` and
 `ss-RNA` come back as `RNA`, `ds-DNA` as `DNA`, a circular RNA as `ss-DNA`),
 an empty note on a primer, base colours and sizes, the bases and qualities of
 a sequencing read, partial-end marks (`<` and `>`), locations between two
-bases, `order(...)` locations (written as joined), the record of what a
+bases, `order(...)` locations (written as joined), locations kept as read
+that SnapGene cannot hold (`bond(...)`, remote or `gap(...)` parts,
+trans-splicing, uncertain ends: written as their parts on this sequence), the
+record of what a
 molecule was made from, and the enzymes behind a fragment's ends. If there is
 nothing to list, and the document is not a working copy, the file is written
 at once. A working copy still shows what it changed first, as for GenBank.

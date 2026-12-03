@@ -26,7 +26,7 @@ function gb(feature: string): string {
 
 const TRANS = gb(`     CDS             join(complement(5..10),20..30)
                      /gene="rps12"`);
-const REMOTE = gb(`     gene            join(1..10,AF032048.1:67..345)
+const REMOTE = gb(`     gene            AF032048.1:67..345
                      /gene="remoteGene"`);
 const PLAIN = gb(`     gene            1..10
                      /gene="a"`);
@@ -53,15 +53,13 @@ describe('the save notice for features not written as read', () => {
     });
   });
 
-  it('names a trans-spliced feature after a GenBank save', async () => {
+  it('says nothing for a trans-spliced feature, which is saved as read (item 161)', async () => {
     render(<InexactNotice />);
     act(() => {
       openText(TRANS, 'rps12.gb');
     });
     expect(await saveGenBank()).toBe(1);
-    expect(screen.getByRole('status')).toHaveTextContent(
-      /Saved\. 1 feature can’t be written exactly as read: CDS rps12 \(trans-spliced/,
-    );
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('names a feature left out for its remote location', async () => {
@@ -69,8 +67,10 @@ describe('the save notice for features not written as read', () => {
     act(() => {
       openText(REMOTE, 'remote.gb');
     });
-    await saveGenBank();
-    expect(screen.getByRole('status')).toHaveTextContent(/gene remoteGene \(not read/);
+    expect(await saveGenBank()).toBe(1);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Saved\. 1 feature can’t be written exactly as read: gene remoteGene \(not read/,
+    );
   });
 
   it('says nothing for a file without such features', async () => {
@@ -85,7 +85,7 @@ describe('the save notice for features not written as read', () => {
   it('is said once per save and goes on Dismiss', async () => {
     render(<InexactNotice />);
     act(() => {
-      openText(TRANS, 'rps12.gb');
+      openText(REMOTE, 'remote.gb');
     });
     await saveGenBank();
     await saveGenBank();
@@ -100,7 +100,7 @@ describe('the save notice for features not written as read', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     render(<InexactNotice />);
     act(() => {
-      openText(TRANS, 'rps12.gb');
+      openText(REMOTE, 'remote.gb');
     });
     const doc = editorStore.document;
     if (doc === null) throw new Error('not opened');

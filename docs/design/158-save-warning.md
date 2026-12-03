@@ -9,6 +9,10 @@ silently changes the data (item 66 names the first):
 2. A remote `ACCESSION:1..10` location makes the whole feature skipped at
    open, so it is not written back.
 
+Since item 161 (#466), a trans-spliced location, and a remote one with a part
+on this sequence, are written exactly as read, so the `mixed-strand` kind
+below is gone and only features skipped at open are listed.
+
 Decision (maintainer, 2026-11-26): the cheap version. Say so on Save. Keeping
 the original location text, so that the round trip is lossless, is #466 and
 is not part of this.

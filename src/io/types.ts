@@ -15,13 +15,13 @@ export interface ParseWarning {
 
 /**
  * A feature, or a run of them, that cannot be written back as it was read:
- * `mixed-strand` is kept with its parts on the forward strand, `skipped-location`
- * (a remote or other unsupported location) was left out at open. Names and
- * types only, never sequence. `count` is more than 1 for a summary of the
- * skipped features that were not listed one by one, which have no name.
+ * `skipped-location` (a location with no part on this sequence, or other
+ * unsupported syntax) was left out at open. Names and types only, never
+ * sequence. `count` is more than 1 for a summary of the skipped features
+ * that were not listed one by one, which have no name.
  */
 export interface InexactFeature {
-  readonly kind: 'mixed-strand' | 'skipped-location';
+  readonly kind: 'skipped-location';
   readonly featureType: string;
   readonly name: string;
   readonly count: number;

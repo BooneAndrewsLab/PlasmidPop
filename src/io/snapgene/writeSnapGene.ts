@@ -3,6 +3,7 @@ import {
   type Qualifier,
   type SeqDocument,
   type Segment,
+  layoutFits,
   reverseComplement,
 } from '@/core';
 import { newId } from '@/core/ids';
@@ -359,6 +360,7 @@ export function writeSnapGene(
   let emptyPrimerNotes = 0;
   let partial = 0;
   let ordered = 0;
+  let laidOut = 0;
   const dropped: string[] = [];
   for (const feature of doc.features.all()) {
     const primer = asPrimer(feature, doc, p.sequence, p.shift);
@@ -413,7 +415,9 @@ export function writeSnapGene(
       )
     )
       partial++;
-    if (feature.joining === 'order') ordered++;
+    // A location only a layout spells (item 161) is written as its segments.
+    if (feature.layout !== undefined && layoutFits(feature.layout, feature)) laidOut++;
+    else if (feature.joining === 'order') ordered++;
 
     let color: string | undefined;
     const qualifiers = feature.qualifiers
@@ -468,6 +472,10 @@ export function writeSnapGene(
   if (partial > 0) losses.push(`${partial} feature(s) lose their partial-end marks (< and >).`);
   if (ordered > 0)
     losses.push(`${ordered} feature(s) with order(…) locations are written as joined.`);
+  if (laidOut > 0)
+    losses.push(
+      `${laidOut} feature(s) whose location SnapGene cannot hold (bond(…), remote or gap parts, trans-splicing, uncertain ends) are written as their parts on this sequence.`,
+    );
 
   const single = isSingleStranded(doc);
   const written = writtenMoleculeType(p.extension, single);

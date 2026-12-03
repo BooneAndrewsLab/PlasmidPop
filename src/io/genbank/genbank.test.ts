@@ -531,8 +531,8 @@ describe('GenBank parser edge cases', () => {
     const text = record(
       'LOCUS       X 20 bp DNA linear',
       [
-        '     Bond            bond(3,5)',
-        '     Het             join(bond(2),bond(4))',
+        '     misc_feature    1..?',
+        '     misc_feature    complement(-4..7)',
         '     misc_feature    1..3',
         '',
       ].join('\n'),
@@ -540,23 +540,23 @@ describe('GenBank parser edge cases', () => {
     const result = parseGenBank(text);
     expect(result.documents[0]?.features.size).toBe(1);
     expect(result.warnings.map((w) => w.message)).toEqual([
-      expect.stringMatching(/^Skipped Bond feature: bond\(\.\.\.\) and site\(\.\.\.\) locations/),
-      expect.stringMatching(/^Skipped Het feature: bond\(\.\.\.\) and site/),
+      expect.stringMatching(/^Skipped misc_feature feature: locations with an unknown end/),
+      expect.stringMatching(/^Skipped misc_feature feature: locations with negative coordinates/),
     ]);
     expect(result.warnings.map((w) => w.line)).toEqual([3, 4]);
   });
 
   it('summarises many features skipped for the same syntax', () => {
-    const bonds = Array.from({ length: 8 }, (_, i) => `     Bond            bond(${i + 1})`);
+    const skipped = Array.from({ length: 8 }, (_, i) => `     misc_feature    -${i + 1}..3`);
     const text = record(
       'LOCUS       X 20 bp DNA linear',
-      [...bonds, '     misc_feature    1..3', ''].join('\n'),
+      [...skipped, '     misc_feature    1..3', ''].join('\n'),
     );
     const result = parseGenBank(text);
     expect(result.documents[0]?.features.size).toBe(1);
     const messages = result.warnings.map((w) => w.message);
     expect(messages).toHaveLength(6);
-    expect(messages[5]).toMatch(/^3 more features skipped \(8 in all\): bond\(\.\.\.\)/);
+    expect(messages[5]).toMatch(/^3 more features skipped \(8 in all\): locations with negative/);
     expect(result.warnings[5]?.line).toBe(8);
   });
 

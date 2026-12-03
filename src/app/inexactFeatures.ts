@@ -16,9 +16,7 @@ export function inexactFeatures(warnings: readonly ParseWarning[]): readonly Ine
 
 function label(f: InexactFeature): string {
   const what = f.name === '' ? f.featureType : `${f.featureType} ${f.name}`;
-  return f.kind === 'mixed-strand'
-    ? `${what} (trans-spliced, written on the forward strand)`
-    : `${what} (not read, so not written)`;
+  return `${what} (not read, so not written)`;
 }
 
 /**

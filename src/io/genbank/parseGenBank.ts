@@ -14,7 +14,6 @@ import {
   OriginSpanError,
   isValidSequence,
   isValidProtein,
-  MIXED_STRAND_WARNING,
   UnsupportedLocationError,
   parseLocation,
 } from '@/core';
@@ -601,21 +600,10 @@ function buildFeatures(
       throw e;
     }
     const qualifiers: Qualifier[] = rf.qualifiers.map((q) => ({ name: q.name, value: q.value }));
+    // A trans-spliced location is saved as read now (item 161), so its
+    // warning no longer marks the feature as written differently (#464).
     for (const w of parsed.warnings)
-      warnings.push(
-        warning(
-          `${rf.key} at ${rf.location}: ${w}`,
-          rf.line,
-          w === MIXED_STRAND_WARNING
-            ? {
-                kind: 'mixed-strand',
-                featureType: rf.key,
-                name: deriveFeatureName(rf.key, qualifiers),
-                count: 1,
-              }
-            : undefined,
-        ),
-      );
+      warnings.push(warning(`${rf.key} at ${rf.location}: ${w}`, rf.line));
     out.push(
       createFeature({
         type: rf.key,
@@ -623,6 +611,7 @@ function buildFeatures(
         strand: parsed.strand,
         segments: parsed.segments,
         joining: parsed.joining,
+        layout: parsed.layout,
         qualifiers,
       }),
     );

@@ -76,8 +76,10 @@ Edits that would make a fitting layout wrong are handled explicitly:
   reverses the segments and flips the strand; `flipLayout` turns the tree
   with it: each local leaf is complemented and renumbered, remote and gap
   pieces are left alone (the other record did not turn over), double
-  complements cancel, and a `complement(join(...))` of complemented parts
-  becomes the plain join in reverse. Other flips (an extract of the reverse
+  complements cancel, a `complement(join(...))` of complemented parts (and
+  gaps, which have no strand) becomes the plain join in reverse, and a join of
+  complemented parts becomes `complement(join(...))`. Flipping twice gives
+  the tree back exactly. Other flips (an extract of the reverse
   strand, a reversed placement) leave the strand mismatched, so the layout is
   ignored.
 - **A piece of a feature is not the feature.** Anything given a
@@ -85,9 +87,12 @@ Edits that would make a fitting layout wrong are handled explicitly:
   tip trim) loses its layout in `withOrigin`, so two pieces of a feature with
   a remote exon do not both claim it. Ligation that puts the whole original
   back restores it from `origin.whole`, layout and all.
-- **The feature editor** shows the layout's text and reads back what the user
-  types, so a typed location replaces the layout (or removes it); the strand
-  selector wraps or unwraps the outer `complement`.
+- **The feature editor** shows the layout's text. Left as shown, the
+  location is not re-read at all (renaming a trans-spliced CDS cannot change
+  it), and the strand selector wraps or unwraps the outer `complement`
+  (`layoutForStrand`). A retyped location is read like a file's, so it
+  replaces the layout or removes it; the mixed-strand warning is not an error
+  there, and a typed outer `complement(...)` still is.
 
 Stored history, clipboard fragments and share links carry the layout: the
 first two copy and validate it (`isLocationLayout`), a share link is GenBank

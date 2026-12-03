@@ -7,6 +7,7 @@ import {
   createFeature,
   createMetadata,
   createReference,
+  parseLocation,
   rangeSegment,
   siteSegment,
 } from '@/core';
@@ -1137,6 +1138,16 @@ describe('writer: exact bytes, packets and layout (mutation)', () => {
         ),
       ).toEqual(['2 feature(s) with order(…) locations are written as joined.']);
       expect(losses(make([mk({ segments: two })]))).toEqual([]);
+    });
+
+    it('counts features whose location only a layout spells, not as order(...) too (item 161)', () => {
+      const bond = parseLocation('bond(3,21)', seq.length, 'circular');
+      const remote = parseLocation('join(3..12,AB1.1:1..5)', seq.length, 'circular');
+      expect(losses(make([mk(bond), mk(remote)]))).toEqual([
+        '2 feature(s) whose location SnapGene cannot hold (bond(…), remote or gap parts, trans-splicing, uncertain ends) are written as their parts on this sequence.',
+      ]);
+      // A layout that no longer fits is not one: the segments say it all.
+      expect(losses(make([mk({ ...remote, strand: 'reverse' })]))).toEqual([]);
     });
 
     it('counts features that lose partial marks, one per feature', () => {

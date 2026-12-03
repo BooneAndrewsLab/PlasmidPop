@@ -6,8 +6,11 @@ import {
   type SeqDocument,
   type Strand,
   LocationError,
+  MIXED_STRAND_WARNING,
   formatLocation,
   hasTool,
+  layoutFits,
+  layoutForStrand,
   parseLocation,
   partFromFeature,
   primerFromFeature,
@@ -82,10 +85,13 @@ export function FeatureEditor({ doc, feature }: Props) {
   const [name, setName] = useState(feature.name);
   const [type, setType] = useState(feature.type);
   const [strand, setStrand] = useState<Strand>(feature.strand);
-  const [location, setLocation] = useState(() => {
+  const [shownLocation] = useState(() => {
     const text = formatLocation(feature, doc.length, doc.topology);
-    return text.startsWith('complement(') ? text.slice('complement('.length, -1) : text;
+    return feature.strand === 'reverse' && text.startsWith('complement(')
+      ? text.slice('complement('.length, -1)
+      : text;
   });
+  const [location, setLocation] = useState(shownLocation);
   // The bar's thickness (#88) is a qualifier of ours, set with its own
   // control rather than typed among the others.
   const [thickness, setThickness] = useState<FeatureThickness | null>(() =>
@@ -123,19 +129,39 @@ export function FeatureEditor({ doc, feature }: Props) {
   let locationError: string | null = null;
   let segments = feature.segments;
   let joining = feature.joining;
-  try {
-    const parsed = parseLocation(location, doc.length, doc.topology);
-    segments = parsed.segments;
-    // Typing join(…) for an order(…), or the other way round, changes it (#95).
-    joining = parsed.joining;
-    if (parsed.strand === 'reverse')
-      locationError = 'Choose the strand with the selector instead of complement(…).';
-    else if (parsed.warnings.length > 0) locationError = parsed.warnings[0] ?? null;
-  } catch (e) {
-    locationError =
-      e instanceof LocationError
-        ? e.message.replace(/^Cannot parse location "[^"]*": /, '')
-        : String(e);
+  let layout = feature.layout;
+  if (feature.layout !== undefined && location === shownLocation) {
+    // Not retyped: the location stays as it is, spelled as read (item 161),
+    // whatever text the layout makes; only the strand selector can turn it.
+    layout =
+      strand === feature.strand
+        ? feature.layout
+        : layoutFits(feature.layout, feature)
+          ? layoutForStrand(feature.layout, strand)
+          : undefined;
+  } else {
+    try {
+      const parsed = parseLocation(location, doc.length, doc.topology);
+      segments = parsed.segments;
+      // Typing join(…) for an order(…), or the other way round, changes it (#95).
+      joining = parsed.joining;
+      // What is typed is how it is spelled (item 161), on the strand chosen.
+      layout = parsed.layout === undefined ? undefined : layoutForStrand(parsed.layout, strand);
+      // A trans-spliced location is kept as typed, so its warning is no error;
+      // one that only a layout can spell may list its parts complemented.
+      const warnings = parsed.warnings.filter((w) => w !== MIXED_STRAND_WARNING);
+      if (
+        parsed.strand === 'reverse' &&
+        (parsed.layout === undefined || /^\s*complement\(/.test(location))
+      )
+        locationError = 'Choose the strand with the selector instead of complement(…).';
+      else if (warnings.length > 0) locationError = warnings[0] ?? null;
+    } catch (e) {
+      locationError =
+        e instanceof LocationError
+          ? e.message.replace(/^Cannot parse location "[^"]*": /, '')
+          : String(e);
+    }
   }
   const valid = locationError === null && type.trim() !== '';
 
@@ -155,6 +181,7 @@ export function FeatureEditor({ doc, feature }: Props) {
         strand,
         segments,
         joining,
+        layout,
         qualifiers: cleaned,
       },
     });

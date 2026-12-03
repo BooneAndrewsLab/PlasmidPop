@@ -16,13 +16,18 @@ function gb(features: string): string {
 
 const TRANS = `     CDS             join(complement(5..10),20..30)
                      /gene="rps12"`;
-const REMOTE = `     gene            join(1..10,AF032048.1:67..345)
+const REMOTE = `     gene            AF032048.1:67..345
                      /gene="remoteGene"`;
 
 describe('inexactFeatures', () => {
-  it('names a trans-spliced feature', () => {
-    const items = inexactFeatures(parseGenBank(gb(TRANS)).warnings);
-    expect(items).toEqual([{ kind: 'mixed-strand', featureType: 'CDS', name: 'rps12', count: 1 }]);
+  it('does not name a trans-spliced feature, which is saved as read (item 161)', () => {
+    expect(inexactFeatures(parseGenBank(gb(TRANS)).warnings)).toEqual([]);
+  });
+
+  it('does not name a feature with a remote part beside a local one', () => {
+    const mixed =
+      '     gene            join(1..10,AF032048.1:67..345)\n                     /gene="r"';
+    expect(inexactFeatures(parseGenBank(gb(mixed)).warnings)).toEqual([]);
   });
 
   it('names a feature skipped for its remote location', () => {
@@ -40,10 +45,9 @@ describe('inexactFeatures', () => {
 
   it('counts the skipped features past the ones listed', () => {
     const many = Array.from({ length: 8 }, (_, i) =>
-      [
-        `     gene            join(1..10,AF032048.1:${i + 1}..9)`,
-        `                     /gene="g${i}"`,
-      ].join('\n'),
+      [`     gene            AF032048.1:${i + 1}..9`, `                     /gene="g${i}"`].join(
+        '\n',
+      ),
     ).join('\n');
     const items = inexactFeatures(parseGenBank(gb(many)).warnings);
     const message = inexactSaveMessage(items) ?? '';
