@@ -1,0 +1,39 @@
+name: Dependency audit
+
+# Asks the npm advisory database about the packages that ship in the bundle
+# (#471, docs/design/164-dependency-watch.md). It is a workflow of its own,
+# not a step of ci.yml, on purpose: the deploy gate reads ci.yml's conclusion
+# (#374, #468), and an advisory published overnight, or the registry being
+# down, must neither turn an unrelated push red nor block a release. A failure
+# here is a notification to act on, nothing more.
+# Development dependencies are left out (--omit=dev): they never reach a
+# user, and their advisories (dev servers, CLIs) are Dependabot's to update.
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  push:
+    branches: [main]
+    paths: [package.json, package-lock.json, .github/workflows/audit.yml]
+  pull_request:
+    paths: [package.json, package-lock.json, .github/workflows/audit.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: npm audit (runtime dependencies, high and critical)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Reads package-lock.json only; nothing is installed.
+      - name: Audit
+        run: npm audit --omit=dev --audit-level=high

@@ -15,6 +15,17 @@ types. That makes the relevant risks things like:
   the user's machine, including through analytics;
 - a vulnerable dependency that is reachable from the shipped bundle.
 
+## What guards it
+
+- The app's page carries a Content-Security-Policy that names every origin it
+  may load from or talk to and runs no script but the app's own: nothing
+  injected inline, nothing evaluated
+  ([design note 163](./docs/design/163-content-security-policy.md)). It is a
+  meta tag, since the host sets no headers, so it cannot forbid framing.
+- Dependencies are updated weekly by Dependabot, and the ones that ship in
+  the bundle are audited against the npm advisory database every week
+  ([design note 164](./docs/design/164-dependency-watch.md)).
+
 ## Supported versions
 
 Only the latest release, which is what the deployed site serves, receives fixes.

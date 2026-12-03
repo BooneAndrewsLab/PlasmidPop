@@ -391,3 +391,5 @@ the Bench, item 49). The rest stand.
 162. [Named versions and a route protocol: History names as versions, the Made from tree as stages](162-versions-and-route-protocol.md)
 
 163. [Content-Security-Policy in a meta tag: built at build time, inline code by hash, what was checked in a browser](163-content-security-policy.md)
+
+164. [Watching dependencies: Dependabot updates and a runtime-only audit workflow kept out of the deploy gate](164-dependency-watch.md)

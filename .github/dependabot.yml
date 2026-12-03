@@ -1,0 +1,32 @@
+# Dependency updates (#471, docs/design/164-dependency-watch.md).
+# Version updates arrive weekly, grouped so that a week is a handful of pull
+# requests rather than one per package; ci.yml checks each. Security updates
+# (a pull request per advisory, outside this schedule) and the alerts behind
+# them are switched on in the repository settings, not here.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # What ships in the bundle: reviewed on its own.
+      runtime:
+        dependency-type: production
+        update-types: [minor, patch]
+      # Build, lint and test tooling.
+      tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+      # Major versions are left ungrouped: one pull request each.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ['*']
