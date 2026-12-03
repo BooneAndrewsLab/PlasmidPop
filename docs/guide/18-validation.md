@@ -69,6 +69,12 @@ repeating what is written here.
   are good to about ±2 °C at 500 nM oligo and 50 mM monovalent salt; other
   buffers need adjusting by hand. A Rust/WASM version is shelved until batch
   design measures slow (issue 359).
+- **Secondary PCR products have no reference tool.** Primer3 has no such
+  check, so the scan is compared with a slower scan of every window written
+  from the same definition, which proves it finds what the rule says, not
+  that the rule predicts a gel. The one bench case on file is the pair that
+  prompted it; no published double band is a fixture yet. The thresholds and
+  how they were measured are in design note 160.
 - **No real-world benchmark for Sanger assembly yet.** It is checked against
   constructed read sets and a mutation run, not against an independent
   assembler on real traces. Issue 450 tracks it.

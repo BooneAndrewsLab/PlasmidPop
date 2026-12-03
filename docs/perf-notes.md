@@ -1797,3 +1797,30 @@ built bundle. Chrome and Edge run V8 too. Firefox (SpiderMonkey) and Safari
 (JavaScriptCore) were not measured; a small monomorphic function is the
 kind every current engine inlines, but that is an expectation and not a
 number. If a scan ever shows up slower there, this fold is a place to look.
+
+## Secondary PCR products (#364, design note 160, 2026-12-02)
+
+`secondaryProducts` for one pair of 22 nt primers on a random circular
+template: both primers' partial sites on both strands (the 5-mer anchor
+index, the walk back from each anchor, `dimerEnergy` for each stretch that
+survives the walk) and the pairing into products. Mean of 20 runs,
+`ridiculousbuild`, Node 24, under Vitest, ad hoc and not a test:
+
+| Template | New template (index built) | Same template, other primers |
+| -------- | -------------------------- | ---------------------------- |
+| 2,686 bp | 0.8 ms                     | 0.2 ms                       |
+| 10 kb    | 2.3 ms                     | 0.6 ms                       |
+| 50 kb    | 10 ms                      | 2.6 ms                       |
+| 200 kb   | 42 ms                      | 11 ms                        |
+
+The first column includes making the random template. It is the cost of
+`pcr` itself on the same template (2 ms for a plasmid, 11 ms at 50 kb,
+above), which runs in a memo in its panel, so the check runs in a memo too
+up to 50 kb (`SECONDARY_INLINE_LIMIT`) and in the analysis worker past it.
+
+The reference scan the tests compare it with (every window of both strands,
+no index) is not timed: `secondary.oracle.test.ts` runs it on templates of
+at most 1,500 bases, 6 s for the file here, and asserts agreement only.
+
+The chance rate behind the ΔG threshold came from the same session: 1,000
+random primers on 200 kb took 4.7 ms each and found 75 partial sites.
