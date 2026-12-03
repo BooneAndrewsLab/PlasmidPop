@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { type Strand } from '../features';
 import { type Topology } from '../range';
@@ -12,6 +12,10 @@ import {
   secondaryProducts,
 } from './secondary';
 import { dimerEnergy } from './structure';
+
+// The oracle walks every window the slow way; on a loaded or slow CI runner a
+// planted-template test passes 5 s. This is a timeout, not a timing assertion.
+vi.setConfig({ testTimeout: 60_000 });
 
 /**
  * The reference for the partial-site scan (#364, item 160). Primer3 has
