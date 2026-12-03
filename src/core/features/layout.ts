@@ -156,6 +156,17 @@ export function layoutFits(layout: LocationLayout, location: LaidOutLocation): b
   return true;
 }
 
+/**
+ * Whether the layout has no piece on this sequence at all: only remote and
+ * gap pieces (#478). Such a location belongs to no `Feature`, which always
+ * has a segment; the document keeps it apart (`UnplacedFeature`).
+ */
+export function isUnplaced(layout: LocationLayout): boolean {
+  let leaves = 0;
+  eachLeaf(layout.root, () => leaves++);
+  return leaves === 0;
+}
+
 function isGap(node: LayoutNode): boolean {
   return node.kind === 'verbatim' && node.text.startsWith('gap(');
 }

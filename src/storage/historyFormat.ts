@@ -12,6 +12,7 @@ import {
   isLineageNode,
   isLocationLayout,
   readStyles,
+  isUnplacedFeature,
 } from '@/core';
 
 /**
@@ -267,6 +268,8 @@ function isMetadata(v: unknown): v is DocumentMetadata {
     isArrayOf(v['comments'], isString) &&
     Array.isArray(v['extraHeaders']) &&
     v['extraHeaders'].every(isHeaderEntry) &&
+    // Absent on rows written before they were kept (#478), and for none.
+    (v['unplaced'] === undefined || isArrayOf(v['unplaced'], isUnplacedFeature)) &&
     (derived === null ||
       (isObject(derived) && isString(derived['checksum']) && isString(derived['fileName']))) &&
     (lineage === undefined || lineage === null || isLineageNode(lineage))

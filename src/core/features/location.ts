@@ -24,8 +24,10 @@ import { type Segment, rangeSegment, siteSegment } from './segment';
  * gap piece, parts on both strands, an uncertain or unknown end, a position
  * uncertain as a whole) goes in the location's `layout` so it is written back
  * as read (item 161). The rest of the INSDC syntax we do not model (`5..<12`,
- * negative coordinates, a location with no part on this sequence) is rejected
- * with an `UnsupportedLocationError` that names the syntax (item 155).
+ * negative coordinates) is rejected with an `UnsupportedLocationError` that
+ * names the syntax (item 155). So is a location with no part on this
+ * sequence, unless the caller asks for it (`unplaced`): it has no segment,
+ * so it cannot be a feature's.
  */
 
 export class LocationError extends Error {
@@ -335,6 +337,10 @@ export const UNKNOWN_END_WARNING =
 export const UNCERTAIN_POSITION_WARNING =
   'a single position somewhere in a range: drawn as the whole range, saved as read';
 
+/** The warning for a location read with `unplaced` that has no part on this sequence (#478). */
+export const UNPLACED_WARNING =
+  'no part on this sequence (only remote or gap parts): not drawn or listed, saved as read';
+
 /**
  * Whether a `parseLocation` warning only says how a location that is kept
  * and written back exactly is drawn. Nothing is lost, so where a location is
@@ -562,7 +568,23 @@ function layoutNode(
   }
 }
 
-export function parseLocation(text: string, seqLength: number, topology: Topology): ParsedLocation {
+export interface ParseLocationOptions {
+  /**
+   * Read a location with no part on this sequence (`AF032048.1:67..345`,
+   * `gap(100)`) instead of refusing it (#478). It comes back with no segments
+   * and a layout of its remote and gap pieces, which is not a feature's
+   * location: only a caller that keeps such a thing apart from the features
+   * (the GenBank reader) asks for it.
+   */
+  readonly unplaced?: boolean;
+}
+
+export function parseLocation(
+  text: string,
+  seqLength: number,
+  topology: Topology,
+  options: ParseLocationOptions = {},
+): ParsedLocation {
   let root: LocNode;
   try {
     root = new LocationParser(text).parse();
@@ -600,7 +622,16 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
   }
   if (parts.length === 0) {
     // Only remote or gap pieces: nothing on this sequence to hold.
-    throw unsupportedError(text, extras.verbatim ?? 'remote');
+    const tree = options.unplaced === true ? layoutNode(root, { n: 0 }, () => null) : null;
+    if (tree === null) throw unsupportedError(text, extras.verbatim ?? 'remote');
+    const order = top.kind === 'list' && top.operator === 'order';
+    return {
+      strand,
+      segments: [],
+      ...(order ? { joining: 'order' as const } : {}),
+      layout: { strand, ...(order ? { joining: 'order' as const } : {}), root: tree },
+      warnings: [UNPLACED_WARNING],
+    };
   }
   if (parts.some((p) => hasUnknownEnd(p.node))) warnings.push(UNKNOWN_END_WARNING);
   if (parts.some((p) => p.node.kind === 'range' && p.node.wholeSpell !== undefined)) {

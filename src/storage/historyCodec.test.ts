@@ -9,7 +9,7 @@ import {
   siteSegment,
   typingRun,
 } from '@/core';
-import { parseGenBank } from '@/io';
+import { parseGenBank, writeGenBank } from '@/io';
 import pBR322 from '@/io/fixtures/J01749.gb?raw';
 import { seededRandom, randomDna } from '@/test/random';
 
@@ -190,6 +190,47 @@ describe('encodeHistory / decodeHistory', () => {
       'join(1001..1100,AF032048.1:67..345)',
     );
     expect(back.present.getFeature('split')?.layout).toBeUndefined();
+  });
+
+  it('stores the features with no part on the sequence, and their removal (#478)', () => {
+    const gb = [
+      'LOCUS       T          60 bp    DNA     linear   SYN 01-JAN-2000',
+      'FEATURES             Location/Qualifiers',
+      '     gene            AF032048.1:67..345',
+      '                     /gene="remoteGene"',
+      '     misc_feature    10..20',
+      '     assembly_gap    gap(100)',
+      'ORIGIN',
+      '        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt',
+      '//',
+      '',
+    ].join('\n');
+    const doc = parseGenBank(gb).documents[0];
+    if (doc === undefined) throw new Error('no document');
+    const edited = doc.insert(0, 'TT');
+    const without = edited.setMetadata({ unplaced: undefined });
+    const h = History.create(doc, { at: 0 }).push(edited, 'Insert', 1).push(without, 'Edit', 2);
+    const row = encodeHistory('d', input(h));
+    expect(row !== null && isStoredHistory(structuredClone(row))).toBe(true);
+    const back = roundTrip(row).history;
+    expect(back.stateAt(0)?.metadata.unplaced).toEqual(doc.metadata.unplaced);
+    expect(back.stateAt(1)?.metadata.unplaced).toEqual(doc.metadata.unplaced);
+    expect(back.present.metadata.unplaced).toBeUndefined();
+    const at1 = back.stateAt(1);
+    expect(at1 === undefined ? '' : writeGenBank(at1)).toBe(writeGenBank(edited));
+    // A row written before they were kept has no such field and reads as none.
+    expect(
+      isStoredHistory(
+        structuredClone(encodeHistory('d', input(History.create(plasmid, { at: 0 })))),
+      ),
+    ).toBe(true);
+    const broken = structuredClone(row) as unknown as {
+      base: { metadata: { unplaced: { before: number }[] } };
+    };
+    const first = broken.base.metadata.unplaced[0];
+    if (first === undefined) throw new Error('none stored');
+    first.before = -1;
+    expect(isStoredHistory(broken)).toBe(false);
   });
 
   it('refuses a stored feature whose layout is malformed', () => {

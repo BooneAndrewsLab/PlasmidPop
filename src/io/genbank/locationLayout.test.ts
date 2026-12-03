@@ -1,4 +1,10 @@
-import { extractRange, fragmentFromRange, fragmentToJSON, parseFragmentJSON } from '@/core';
+import {
+  extractRange,
+  fragmentFromRange,
+  fragmentToJSON,
+  isUnplacedFeature,
+  parseFragmentJSON,
+} from '@/core';
 
 import { parseGenBank } from './parseGenBank';
 import { writeGenBank } from './writeGenBank';
@@ -348,5 +354,180 @@ describe('a join inside an order, and the reverse, kept as read (#478)', () => {
       turned.features.all().map((f) => [f.strand, f.joining, f.segments]),
     );
     expect(writeGenBank(turned.reverseComplement())).toBe(writeGenBank(only(NESTED)));
+  });
+});
+
+const UNPLACED_FEATURES = [
+  '     source          1..60',
+  '     gene            AF032048.1:67..345',
+  '                     /gene="remoteGene"',
+  '                     /pseudo',
+  '     misc_feature    10..20',
+  '     assembly_gap    gap(100)',
+  '     misc_feature    complement(join(J00194.1:100..202,gap(5)))',
+  '     misc_feature    30..40',
+  '     CDS             order(AB1.1:3..9,AB2.1:1..5)',
+  '                     /product="elsewhere"',
+];
+
+function recordOf(features: readonly string[]): string {
+  return [
+    'LOCUS       R                         60 bp    DNA     linear   SYN 01-JAN-2000',
+    'FEATURES             Location/Qualifiers',
+    ...features,
+    'ORIGIN',
+    '        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt',
+    '//',
+    '',
+  ].join('\n');
+}
+
+const UNPLACED = recordOf(UNPLACED_FEATURES);
+
+/** Every line of the feature table of a written record. */
+function table(text: string): string[] {
+  const lines = text.split('\n');
+  return lines.slice(
+    lines.indexOf('FEATURES             Location/Qualifiers') + 1,
+    lines.indexOf('ORIGIN'),
+  );
+}
+
+describe('features with no part on this sequence kept as read (#478)', () => {
+  it('keeps them beside the features, in file order, and writes the table back', () => {
+    const result = parseGenBank(UNPLACED);
+    expect(result.warnings.map((w) => [w.line, w.message])).toEqual([
+      [
+        4,
+        'gene at AF032048.1:67..345: no part on this sequence (only remote or gap parts): not drawn or listed, saved as read',
+      ],
+      [8, expect.stringMatching(/^assembly_gap at gap\(100\): no part on this sequence/)],
+      [9, expect.stringMatching(/^misc_feature at complement\(join.*saved as read$/)],
+      [11, expect.stringMatching(/^CDS at order.*saved as read$/)],
+    ]);
+    // Kept, so the save has nothing to say about them.
+    expect(result.warnings.every((w) => w.inexact === undefined)).toBe(true);
+    const doc = only(UNPLACED);
+    // The map and the feature list have the three features that are on the sequence.
+    expect(doc.features.all().map((f) => f.type)).toEqual([
+      'source',
+      'misc_feature',
+      'misc_feature',
+    ]);
+    const unplaced = doc.metadata.unplaced ?? [];
+    expect(unplaced.map((u) => [u.type, u.before])).toEqual([
+      ['gene', 1],
+      ['assembly_gap', 2],
+      ['misc_feature', 2],
+      ['CDS', 3],
+    ]);
+    expect(unplaced[0]?.qualifiers).toEqual([
+      { name: 'gene', value: 'remoteGene' },
+      { name: 'pseudo', value: null },
+    ]);
+    expect(unplaced.every(isUnplacedFeature)).toBe(true);
+    const written = writeGenBank(doc);
+    expect(table(written)).toEqual(UNPLACED_FEATURES);
+    expect(writeGenBank(only(written))).toBe(written);
+  });
+
+  it('has no unplaced list for a record without them', () => {
+    expect(only(NESTED).metadata.unplaced).toBeUndefined();
+  });
+
+  it('is not moved by edits, nor turned over with the sequence', () => {
+    const doc = only(UNPLACED);
+    const edited = doc.insert(0, 'TT').delete({ start: 30, end: 35 });
+    expect(edited.metadata.unplaced).toBe(doc.metadata.unplaced);
+    expect(locations(writeGenBank(edited))).toEqual([
+      'source 3..57',
+      'gene AF032048.1:67..345',
+      'misc_feature 12..22',
+      'assembly_gap gap(100)',
+      'misc_feature complement(join(J00194.1:100..202,gap(5)))',
+      'misc_feature 31..37',
+      'CDS order(AB1.1:3..9,AB2.1:1..5)',
+    ]);
+    // The other record did not turn over.
+    const turned = doc.reverseComplement();
+    expect(locations(writeGenBank(turned))).toEqual([
+      'source complement(1..60)',
+      'gene AF032048.1:67..345',
+      'misc_feature complement(41..51)',
+      'assembly_gap gap(100)',
+      'misc_feature complement(join(J00194.1:100..202,gap(5)))',
+      'misc_feature complement(21..31)',
+      'CDS order(AB1.1:3..9,AB2.1:1..5)',
+    ]);
+    expect(doc.setTopology('circular').setOrigin(10).metadata.unplaced).toBe(doc.metadata.unplaced);
+  });
+
+  it('stays in the table when the features around it are removed', () => {
+    const doc = only(UNPLACED);
+    const ids = doc.features.all().map((f) => f.id);
+    expect(locations(writeGenBank(doc.removeFeatures(ids.slice(1))))).toEqual([
+      'source 1..60',
+      'gene AF032048.1:67..345',
+      'assembly_gap gap(100)',
+      'misc_feature complement(join(J00194.1:100..202,gap(5)))',
+      'CDS order(AB1.1:3..9,AB2.1:1..5)',
+    ]);
+    expect(locations(writeGenBank(doc.removeFeatures(ids)))).toHaveLength(4);
+  });
+
+  it('belongs to the record, not to a stretch of it or a copy of its bases', () => {
+    const doc = only(UNPLACED);
+    const piece = extractRange(doc, { start: 0, end: 60 });
+    expect(piece.metadata.unplaced).toBeUndefined();
+    expect(locations(writeGenBank(piece))).toEqual([
+      'source 1..60',
+      'misc_feature 10..20',
+      'misc_feature 30..40',
+    ]);
+    // A copy carries features of the bases copied, and these have none.
+    const copied = fragmentFromRange(doc, { start: 0, end: 60 }).features.map((f) => f.type);
+    expect(copied).toEqual(['misc_feature', 'misc_feature']);
+  });
+
+  it('lists the first five and counts the rest', () => {
+    const many = Array.from({ length: 8 }, (_, i) => `     gene            AF032048.1:${i + 1}..9`);
+    const result = parseGenBank(recordOf(['     source          1..60', ...many]));
+    expect(result.documents[0]?.metadata.unplaced).toHaveLength(8);
+    expect(result.warnings.map((w) => w.line)).toEqual([4, 5, 6, 7, 8, 9]);
+    const messages = result.warnings.map((w) => w.message);
+    for (const i of [1, 2, 3, 4, 5]) {
+      expect(messages[i - 1]).toBe(
+        `gene at AF032048.1:${i}..9: no part on this sequence (only remote or gap parts): not drawn or listed, saved as read`,
+      );
+    }
+    expect(messages[5]).toBe(
+      '3 more features (8 in all): no part on this sequence (only remote or gap parts): not drawn or listed, saved as read',
+    );
+    const six = parseGenBank(recordOf(many.slice(0, 6)));
+    expect(six.warnings[5]?.message).toMatch(/^1 more feature \(6 in all\)/);
+    expect(table(writeGenBank(only(recordOf(many))))).toEqual(many);
+  });
+
+  it('refuses stored data that is not one', () => {
+    const [good] = only(UNPLACED).metadata.unplaced ?? [];
+    if (good === undefined) throw new Error('none kept');
+    expect(isUnplacedFeature(JSON.parse(JSON.stringify(good)))).toBe(true);
+    expect(isUnplacedFeature(null)).toBe(false);
+    expect(isUnplacedFeature('gene')).toBe(false);
+    expect(isUnplacedFeature({ ...good, type: 3 })).toBe(false);
+    expect(isUnplacedFeature({ ...good, qualifiers: 'none' })).toBe(false);
+    expect(isUnplacedFeature({ ...good, qualifiers: [null] })).toBe(false);
+    expect(isUnplacedFeature({ ...good, qualifiers: [{ name: 'gene', value: 3 }] })).toBe(false);
+    expect(isUnplacedFeature({ ...good, qualifiers: [{ name: 3, value: null }] })).toBe(false);
+    expect(isUnplacedFeature({ ...good, before: -1 })).toBe(false);
+    expect(isUnplacedFeature({ ...good, before: 1.5 })).toBe(false);
+    expect(isUnplacedFeature({ ...good, before: '1' })).toBe(false);
+    expect(isUnplacedFeature({ ...good, layout: { strand: 'forward' } })).toBe(false);
+    // A layout with a piece on the sequence is a feature's, not one of these.
+    const placed = only(DNA)
+      .features.all()
+      .find((f) => f.type === 'gene')?.layout;
+    expect(placed).toBeDefined();
+    expect(isUnplacedFeature({ ...good, layout: placed })).toBe(false);
   });
 });

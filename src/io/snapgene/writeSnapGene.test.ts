@@ -1148,6 +1148,15 @@ describe('writer: exact bytes, packets and layout (mutation)', () => {
       ]);
       // A layout that no longer fits is not one: the segments say it all.
       expect(losses(make([mk({ ...remote, strand: 'reverse' })]))).toEqual([]);
+      // Features with no part on the sequence have nothing to write (#478).
+      const elsewhere = parseLocation('AB1.1:1..5', seq.length, 'circular', { unplaced: true });
+      const { layout } = elsewhere;
+      if (layout === undefined) throw new Error('no layout');
+      const unplaced = [0, 1].map((before) => ({ type: 'gene', qualifiers: [], layout, before }));
+      expect(losses(make([mk({})], { metadata: { unplaced } }))).toEqual([
+        '2 feature(s) with no part on this sequence (only remote or gap parts) are not written.',
+      ]);
+      expect(losses(make([mk({})], { metadata: { unplaced: [] } }))).toEqual([]);
     });
 
     it('counts features that lose partial marks, one per feature', () => {

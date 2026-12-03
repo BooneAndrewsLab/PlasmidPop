@@ -477,6 +477,12 @@ export function writeSnapGene(
       `${laidOut} feature(s) whose location SnapGene cannot hold (bond(…), remote or gap parts, trans-splicing, uncertain or unknown ends, a single uncertain position, nested join and order) are written as their parts on this sequence.`,
     );
 
+  const unplaced = doc.metadata.unplaced?.length ?? 0;
+  if (unplaced > 0)
+    losses.push(
+      `${unplaced} feature(s) with no part on this sequence (only remote or gap parts) are not written.`,
+    );
+
   const single = isSingleStranded(doc);
   const written = writtenMoleculeType(p.extension, single);
   const type = doc.metadata.moleculeType;

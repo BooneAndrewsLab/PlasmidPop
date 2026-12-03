@@ -1,4 +1,10 @@
-import { type Feature, type Reference, type SeqDocument, formatLocation } from '@/core';
+import {
+  type Feature,
+  type Reference,
+  type SeqDocument,
+  type UnplacedFeature,
+  formatLocation,
+} from '@/core';
 
 import { formatDerivedComment } from './derivedComment';
 import { formatEndsComment } from './endsComment';
@@ -250,6 +256,43 @@ function featureLines(feature: Feature, doc: SeqDocument): string[] {
   return out;
 }
 
+/** A feature with no part on this sequence (#478): its key, its location as read, its qualifiers. */
+function unplacedLines(feature: UnplacedFeature, doc: SeqDocument): string[] {
+  const { layout } = feature;
+  const location = formatLocation(
+    { strand: layout.strand, segments: [], joining: layout.joining, layout },
+    doc.length,
+    doc.topology,
+  );
+  const out = locationLines(feature.type, location);
+  for (const q of feature.qualifiers) out.push(...qualifierLines(q.name, q.value));
+  return out;
+}
+
+/**
+ * The feature table: the features in their order, each feature with no part
+ * on this sequence before the placed feature it was read before.
+ */
+function featureTableLines(doc: SeqDocument): string[] {
+  const unplaced = doc.metadata.unplaced ?? [];
+  const lines: string[] = [];
+  let next = 0;
+  let placed = 0;
+  const flush = (upTo: number): void => {
+    for (let u = unplaced[next]; u !== undefined && u.before <= upTo; u = unplaced[next]) {
+      lines.push(...unplacedLines(u, doc));
+      next++;
+    }
+  };
+  for (const feature of doc.features) {
+    flush(placed);
+    lines.push(...featureLines(feature, doc));
+    placed++;
+  }
+  flush(Number.POSITIVE_INFINITY);
+  return lines;
+}
+
 function sequenceLines(doc: SeqDocument): string[] {
   const out: string[] = [];
   const text = doc.sequence.toString();
@@ -265,7 +308,7 @@ function sequenceLines(doc: SeqDocument): string[] {
 export function writeGenBank(doc: SeqDocument): string {
   const lines = headerLines(doc);
   lines.push('FEATURES             Location/Qualifiers');
-  for (const feature of doc.features) lines.push(...featureLines(feature, doc));
+  for (const line of featureTableLines(doc)) lines.push(line);
   lines.push('ORIGIN');
   // One push per line, not a spread: a genome is 77,000 lines, and as many
   // arguments overflow the smaller stack of a worker (#272).

@@ -18,6 +18,8 @@ const TRANS = `     CDS             join(complement(5..10),20..30)
                      /gene="rps12"`;
 const REMOTE = `     gene            AF032048.1:67..345
                      /gene="remoteGene"`;
+const NEGATIVE = `     gene            -4..7
+                     /gene="before"`;
 
 describe('inexactFeatures', () => {
   it('does not name a trans-spliced feature, which is saved as read (item 161)', () => {
@@ -30,10 +32,14 @@ describe('inexactFeatures', () => {
     expect(inexactFeatures(parseGenBank(gb(mixed)).warnings)).toEqual([]);
   });
 
-  it('names a feature skipped for its remote location', () => {
-    const items = inexactFeatures(parseGenBank(gb(REMOTE)).warnings);
+  it('does not name a feature with no part on this sequence, which is kept (#478)', () => {
+    expect(inexactFeatures(parseGenBank(gb(REMOTE)).warnings)).toEqual([]);
+  });
+
+  it('names a feature skipped for its location', () => {
+    const items = inexactFeatures(parseGenBank(gb(NEGATIVE)).warnings);
     expect(items).toEqual([
-      { kind: 'skipped-location', featureType: 'gene', name: 'remoteGene', count: 1 },
+      { kind: 'skipped-location', featureType: 'gene', name: 'before', count: 1 },
     ]);
   });
 
@@ -45,9 +51,7 @@ describe('inexactFeatures', () => {
 
   it('counts the skipped features past the ones listed', () => {
     const many = Array.from({ length: 8 }, (_, i) =>
-      [`     gene            AF032048.1:${i + 1}..9`, `                     /gene="g${i}"`].join(
-        '\n',
-      ),
+      [`     gene            -${i + 1}..9`, `                     /gene="g${i}"`].join('\n'),
     ).join('\n');
     const items = inexactFeatures(parseGenBank(gb(many)).warnings);
     const message = inexactSaveMessage(items) ?? '';

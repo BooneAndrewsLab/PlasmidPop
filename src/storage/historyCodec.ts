@@ -251,6 +251,17 @@ function copyMetadata(m: DocumentMetadata): DocumentMetadata {
     })),
     comments: [...m.comments],
     extraHeaders: m.extraHeaders.map((h) => ({ keyword: h.keyword, value: h.value })),
+    ...(m.unplaced === undefined || m.unplaced.length === 0
+      ? {}
+      : {
+          unplaced: m.unplaced.map((u) => ({
+            type: u.type,
+            qualifiers: u.qualifiers.map((q) => ({ name: q.name, value: q.value })),
+            // Plain, immutable data, as a feature's layout is.
+            layout: u.layout,
+            before: u.before,
+          })),
+        }),
     derivedFrom:
       m.derivedFrom === null
         ? null

@@ -6,6 +6,7 @@ import {
   type Reference,
   type Topology,
   type Alphabet,
+  type UnplacedFeature,
   SeqDocument,
   createFeature,
   createMetadata,
@@ -15,6 +16,7 @@ import {
   isValidSequence,
   isValidProtein,
   UnsupportedLocationError,
+  UNPLACED_WARNING,
   parseLocation,
 } from '@/core';
 
@@ -555,13 +557,23 @@ export function deriveFeatureName(type: string, qualifiers: readonly Qualifier[]
 /** Skipped features with the same unsupported syntax that get a warning each. */
 const MAX_LISTED_SKIPS = 5;
 
+/** The features of a record: the ones on its sequence, and the ones with no part on it. */
+interface BuiltFeatures {
+  readonly features: Feature[];
+  readonly unplaced: UnplacedFeature[];
+}
+
 function buildFeatures(
   raw: readonly RawFeature[],
   seqLength: number,
   topology: Topology,
   warnings: ParseWarning[],
-): Feature[] {
+): BuiltFeatures {
   const out: Feature[] = [];
+  // Features with no part on this sequence (#478): kept beside the features,
+  // not among them, and warned about like the skipped ones, a few by name.
+  const unplaced: UnplacedFeature[] = [];
+  let firstFoldedUnplaced = 0;
   // Features skipped for the same unsupported syntax: the first few are
   // reported one by one, the rest in one summary so a protein record with
   // hundreds of bonds does not bury every other warning (item 155).
@@ -569,7 +581,7 @@ function buildFeatures(
   for (const rf of raw) {
     let parsed;
     try {
-      parsed = parseLocation(rf.location, seqLength, topology);
+      parsed = parseLocation(rf.location, seqLength, topology, { unplaced: true });
     } catch (e) {
       if (e instanceof UnsupportedLocationError) {
         const seen = unsupported.get(e.syntax) ?? {
@@ -600,6 +612,16 @@ function buildFeatures(
       throw e;
     }
     const qualifiers: Qualifier[] = rf.qualifiers.map((q) => ({ name: q.name, value: q.value }));
+    if (parsed.segments.length === 0) {
+      if (parsed.layout === undefined) continue;
+      unplaced.push({ type: rf.key, qualifiers, layout: parsed.layout, before: out.length });
+      if (unplaced.length <= MAX_LISTED_SKIPS) {
+        warnings.push(warning(`${rf.key} at ${rf.location}: ${UNPLACED_WARNING}`, rf.line));
+      } else if (unplaced.length === MAX_LISTED_SKIPS + 1) {
+        firstFoldedUnplaced = rf.line;
+      }
+      continue;
+    }
     // A trans-spliced location is saved as read now (item 161), so its
     // warning no longer marks the feature as written differently (#464).
     for (const w of parsed.warnings)
@@ -628,7 +650,16 @@ function buildFeatures(
       );
     }
   }
-  return out;
+  const moreUnplaced = unplaced.length - MAX_LISTED_SKIPS;
+  if (moreUnplaced > 0) {
+    warnings.push(
+      warning(
+        `${moreUnplaced} more feature${moreUnplaced === 1 ? '' : 's'} (${unplaced.length} in all): ${UNPLACED_WARNING}`,
+        firstFoldedUnplaced,
+      ),
+    );
+  }
+  return { features: out, unplaced };
 }
 
 function parseSequence(
@@ -902,7 +933,8 @@ function parseRecord(
     locus.topology === 'linear' ? countOriginSpanning(rawFeatures, sequence.length) : 0;
   const topology =
     wrapping > 0 && options.wrappingAsCircular === true ? 'circular' : locus.topology;
-  const features = buildFeatures(rawFeatures, sequence.length, topology, warnings);
+  const { features, unplaced } = buildFeatures(rawFeatures, sequence.length, topology, warnings);
+  if (unplaced.length > 0) metadata.unplaced = unplaced;
   const doc = SeqDocument.create({
     alphabet: locus.alphabet,
     name: locus.name === '' ? 'Untitled' : locus.name,

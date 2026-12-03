@@ -28,6 +28,8 @@ const TRANS = gb(`     CDS             join(complement(5..10),20..30)
                      /gene="rps12"`);
 const REMOTE = gb(`     gene            AF032048.1:67..345
                      /gene="remoteGene"`);
+const SKIPPED = gb(`     gene            -4..7
+                     /gene="before"`);
 const PLAIN = gb(`     gene            1..10
                      /gene="a"`);
 
@@ -62,14 +64,24 @@ describe('the save notice for features not written as read', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('names a feature left out for its remote location', async () => {
+  it('says nothing for a feature with no part on the sequence, which is kept (#478)', async () => {
     render(<InexactNotice />);
     act(() => {
       openText(REMOTE, 'remote.gb');
     });
+    expect(editorStore.document?.metadata.unplaced).toHaveLength(1);
+    expect(await saveGenBank()).toBe(1);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('names a feature left out for its location', async () => {
+    render(<InexactNotice />);
+    act(() => {
+      openText(SKIPPED, 'skipped.gb');
+    });
     expect(await saveGenBank()).toBe(1);
     expect(screen.getByRole('status')).toHaveTextContent(
-      /Saved\. 1 feature can’t be written exactly as read: gene remoteGene \(not read/,
+      /Saved\. 1 feature can’t be written exactly as read: gene before \(not read/,
     );
   });
 
@@ -85,7 +97,7 @@ describe('the save notice for features not written as read', () => {
   it('is said once per save and goes on Dismiss', async () => {
     render(<InexactNotice />);
     act(() => {
-      openText(REMOTE, 'remote.gb');
+      openText(SKIPPED, 'skipped.gb');
     });
     await saveGenBank();
     await saveGenBank();
@@ -100,7 +112,7 @@ describe('the save notice for features not written as read', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     render(<InexactNotice />);
     act(() => {
-      openText(REMOTE, 'remote.gb');
+      openText(SKIPPED, 'skipped.gb');
     });
     const doc = editorStore.document;
     if (doc === null) throw new Error('not opened');

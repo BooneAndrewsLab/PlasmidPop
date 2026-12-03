@@ -109,7 +109,8 @@ Edits that would make a fitting layout wrong are handled explicitly:
 Stored history, clipboard fragments and share links carry the layout: the
 first two copy and validate it (`isLocationLayout`), a share link is GenBank
 text. SnapGene `.dna` cannot hold any of these; export writes the segments
-and lists the features in its loss notice.
+and lists the features in its loss notice. (Features with no part on this
+sequence are the exception to all of this; see below.)
 
 ## Per syntax (supersedes the table in note 155)
 
@@ -120,7 +121,7 @@ and lists the features in its loss notice.
 | `gap(n)`, `gap()`, `gap(unkN)` inside a location with a local piece       | kept, written as read                                                                                                   | the local pieces only                                                                  |
 | trans-spliced `join(complement(a..b),c..d)`                               | kept, written as read; still drawn and translated on the forward strand, with a warning saying so                       | as before                                                                              |
 | uncertain ends `(a.b)..c`, `a..(b.c)`, `one-of(a,b)..c`, `a..one-of(b,c)` | kept, written as read                                                                                                   | the outer bounds (`a..c`)                                                              |
-| a location that is _only_ remote or gap pieces                            | skipped, as before (#478)                                                                                               | no segment to hold                                                                     |
+| a location that is _only_ remote or gap pieces (#478)                     | kept as an `UnplacedFeature` of the record, written as read where it was in the table, with a warning                   | none: it is not a `Feature`                                                            |
 | unknown end `1..?`, `?..5`, `(5.10)..?` (#475)                            | kept, written as read, with a warning that only the known end is drawn                                                  | the known end: one base for a number, its range for `(5.10)`                           |
 | a whole position `(5.10)`, `one-of(5,10)` (#475)                          | kept, written as read, with a warning that the whole range is drawn                                                     | the range it lies in (`5..10`)                                                         |
 | `?..?`, `?`, `one-of(1..5,7..9)`                                          | skipped: no known position, or not a position                                                                           |                                                                                        |
@@ -129,6 +130,60 @@ and lists the features in its loss notice.
 | `join(...)` inside `order(...)` and the reverse (#478)                    | kept, written as read, with a warning; flattened as before only where pieces of different lists merge across the origin | as before: one operator, the outer one                                                 |
 
 Deferred syntaxes are filed as issues #476 and #477.
+
+## Features with no part on this sequence (#478)
+
+`AF032048.1:67..345` alone, or `gap(100)` alone, has no base of this
+sequence, and a `Feature` always has a segment: `createFeature` throws
+without one, stored features are refused without one, and the interval
+index, `featureExtent` and the code that draws, selects, moves and exports a
+feature are written on that footing. Three ways
+were weighed:
+
+1. **A `Feature` with `segments: []`.** Every consumer above would need a
+   guard, and one missed guard is a crash or a feature drawn at base 0. The
+   invariant is worth more than the uniformity.
+2. **A placeholder segment** (a site at 0) that the layout ignores. It would
+   be drawn, selected and moved by edits as if it were there: a location read
+   as something else, which note 155 rules out.
+3. **Keep it beside the features**, as part of what the file says about the
+   record: `DocumentMetadata.unplaced`, a list of `UnplacedFeature`
+   (`type`, `qualifiers`, `layout`, `before`). Built.
+
+It is the same mechanism, not a second one: the location is a
+`LocationLayout` whose tree has no segment leaf (`isUnplaced`), made by
+`parseLocation` (only when asked with `{ unplaced: true }`, which only the
+GenBank reader does; the feature editor, the batch table and located
+qualifiers still refuse such a location) and written by `formatLocation`
+with no segments, for which `layoutFits` holds trivially: there is no
+segment for it to go stale against.
+
+What that means, surface by surface:
+
+- **Drawing, selection, the feature list, the editor, translation,
+  digests:** it is not in `doc.features`, so none of them see it. There is no
+  UI to inspect or delete one; the open warning names it
+  (`<key> at <location>: no part on this sequence ... saved as read`, five by
+  name, then a count).
+- **Edits, set origin, change topology, reverse complement:** unchanged.
+  Nothing of it is on this sequence, and the other record did not turn over
+  (the same rule a remote piece of a placed feature follows in `flipLayout`).
+- **GenBank/GenPept writing and share links:** written from the layout, with
+  its qualifiers, in the feature table. `before` is how many placed features
+  preceded it in the file, so an unedited record's table comes back in the
+  same order; when features are added or removed it lands near where it was,
+  and past the end it is written last.
+- **Stored history and undo:** it rides in the metadata, which the codec
+  already stores per state and compares as JSON; `copyMetadata` copies it and
+  `isStoredHistory` validates it (`isUnplacedFeature`: a well-formed layout
+  with no segment leaf). The field is optional, absent for none, so rows
+  stored before it read as before.
+- **Clipboard, extract, cloning products, open-as-protein:** not carried. A
+  fragment is bases with the features on them; `extractRange` clears the
+  list (a stretch is not the record); products and proteins start from new
+  metadata.
+- **SnapGene export:** not written, and the loss dialog counts them.
+- **Save notice:** they are written exactly, so they are not in it.
 
 ## A join inside an order, and the reverse (#478)
 
@@ -182,7 +237,8 @@ removes the feature like any other.
 
 ## Save notice (note 158)
 
-A trans-spliced feature, a remote one with a local piece, and one with an
-unknown end are now written exactly, so they do not appear in the "can't be written exactly as read"
-notice. A feature still skipped at open (remote-only, and the syntaxes still
-unsupported) does.
+Everything kept by a layout is written exactly, so none of it appears in the
+"can't be written exactly as read" notice: trans-splicing, remote and gap
+pieces, features with no part on this sequence, unknown ends, uncertain
+positions and nested operators. A feature still skipped at open (`?..?`,
+`5..<12`, negative coordinates) does.

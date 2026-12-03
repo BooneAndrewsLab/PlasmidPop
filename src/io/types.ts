@@ -15,8 +15,9 @@ export interface ParseWarning {
 
 /**
  * A feature, or a run of them, that cannot be written back as it was read:
- * `skipped-location` (a location with no part on this sequence, or other
- * unsupported syntax) was left out at open. Names and types only, never
+ * `skipped-location` (a location in syntax we do not model, such as
+ * negative coordinates) was left out at open. A feature with no part on this
+ * sequence is not one: it is kept and written (#478). Names and types only, never
  * sequence. `count` is more than 1 for a summary of the skipped features
  * that were not listed one by one, which have no name.
  */

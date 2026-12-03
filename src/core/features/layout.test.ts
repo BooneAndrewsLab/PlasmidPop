@@ -6,11 +6,12 @@ import {
   flipLayout,
   isApproximate,
   isLocationLayout,
+  isUnplaced,
   layoutEqual,
   layoutFits,
   layoutForStrand,
 } from './layout';
-import { formatLocation, parseLocation } from './location';
+import { UNPLACED_WARNING, formatLocation, isKeptAsReadWarning, parseLocation } from './location';
 import { type Segment, rangeSegment, shiftSegmentBy, siteSegment } from './segment';
 
 const L = 400;
@@ -140,10 +141,45 @@ describe('location layouts round-trip (item 161)', () => {
     expect(formatLocation(apart, L, 'circular')).toBe('join(complement(390..400),1..10)');
   });
 
-  it('still skips a location with no part on this sequence', () => {
+  it('still refuses a location with no part on this sequence, unless asked', () => {
     expect(() => parseLocation('AB1.1:3..9', L, 'linear')).toThrow(/only remote/);
     expect(() => parseLocation('gap(100)', L, 'linear')).toThrow(/gap\(\.\.\.\)/);
     expect(() => parseLocation('join(gap(10),AB1.1:3..9)', L, 'linear')).toThrow(/only remote/);
+  });
+
+  it.each([
+    'AF032048.1:67..345',
+    'AF032048.1:<67..>345',
+    'gap(100)',
+    'gap()',
+    'gap(unk100)',
+    'join(gap(10),AB1.1:3..9)',
+    'complement(J00194.1:100..202)',
+    'join(complement(AB1.1:3..9),AB2.1:1..5)',
+    'order(AB1.1:3..9,AB2.1:1..5)',
+    'join(AB1.1:(3.5)..9,AB2.1:1..?)',
+  ])('reads %s with no segment when asked, and writes it back (#478)', (text) => {
+    const parsed = parseLocation(text, L, 'linear', { unplaced: true });
+    expect(parsed.segments).toEqual([]);
+    expect(parsed.warnings).toEqual([UNPLACED_WARNING]);
+    expect(isKeptAsReadWarning(UNPLACED_WARNING)).toBe(true);
+    const layout = parsed.layout;
+    if (layout === undefined) throw new Error('no layout');
+    expect(isUnplaced(layout)).toBe(true);
+    expect(isLocationLayout(JSON.parse(JSON.stringify(layout)))).toBe(true);
+    expect(formatLocation(parsed, L, 'linear')).toBe(text);
+    // The same on a sequence of any length and shape: nothing of it is here.
+    expect(formatLocation(parsed, 7, 'circular')).toBe(text);
+  });
+
+  it('asking changes nothing for a location with a part here', () => {
+    for (const text of ['5..9', 'join(1..5,AB1.1:3..9)', 'bond(3,7)', '1..?']) {
+      expect(parseLocation(text, L, 'linear', { unplaced: true })).toEqual(
+        parseLocation(text, L, 'linear'),
+      );
+      const layout = parseLocation(text, L, 'linear').layout;
+      expect(layout !== undefined && isUnplaced(layout)).toBe(false);
+    }
   });
 });
 
