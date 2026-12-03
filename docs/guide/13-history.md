@@ -39,7 +39,11 @@ molecule shows:
   has been removed, which keeps its name, size and checksum in the tree.
 
 Under the tree, **Protocol…** builds a page for the bench from it: see
-[Protocol for a product](12-cloning.md#protocol-for-a-product).
+[Protocol for a product](12-cloning.md#protocol-for-a-product). When the
+tree holds more than one construct, **Route protocol…** beside it writes
+the tree as stages, one per construct, with one list of the oligos to
+order: see
+[A protocol for a whole route](12-cloning.md#a-protocol-for-a-whole-route).
 
 At the top, **this document** means the document is still the molecule that
 was made; **edited since** means its bases have changed since. The list

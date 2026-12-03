@@ -4,8 +4,11 @@ import {
   type SeqDocument,
   type WrongClone,
   buildProtocol,
+  buildRoute,
   protocolToHtml,
   protocolToMarkdown,
+  routeToHtml,
+  routeToMarkdown,
 } from '@/core';
 
 import { analytics } from '../analytics';
@@ -25,6 +28,12 @@ interface Props {
    * registered when it was assembled, if any.
    */
   readonly wrongClones?: readonly WrongClone[] | undefined;
+  /**
+   * The route protocol instead (#480, item 162): the same record in stages,
+   * one per construct, each checked by the molecule `held` gives for its
+   * checksum (an open tab, a kept file, a named version), when it gives one.
+   */
+  readonly route?: { readonly held: (checksum: string) => SeqDocument | null } | undefined;
   readonly onClose: () => void;
   /** Where a file goes; the browser's download unless a test says otherwise. */
   readonly download?: (name: string, text: string) => void;
@@ -46,6 +55,7 @@ export function ProtocolDialog({
   doc,
   documentId = null,
   wrongClones,
+  route,
   onClose,
   download = downloadText,
 }: Props) {
@@ -83,34 +93,58 @@ export function ProtocolDialog({
     () => wrongClones ?? recallCloneCheck(doc)?.wrong ?? [],
     [wrongClones, doc],
   );
-  const protocol = useMemo(
-    () =>
-      buildProtocol(doc, {
-        colonyPcr: checks,
-        wrongClones: wrong,
-        ...(ng === null ? {} : { vectorNg: ng }),
-        ...(ratioValue === null ? {} : { ratio: ratioValue }),
-        concentrations,
-        collection: primers,
-        gel,
-      }),
-    [doc, checks, wrong, ng, ratioValue, concentrations, primers, gel],
-  );
-  const html = useMemo(() => (protocol === null ? '' : protocolToHtml(protocol)), [protocol]);
+  const held = route?.held;
+  // The page as both formats, and the reactions it lists: of the one product,
+  // or of the route's stages.
+  const page = useMemo(() => {
+    const options = {
+      colonyPcr: checks,
+      wrongClones: wrong,
+      ...(ng === null ? {} : { vectorNg: ng }),
+      ...(ratioValue === null ? {} : { ratio: ratioValue }),
+      concentrations,
+      collection: primers,
+      gel,
+    };
+    if (held !== undefined) {
+      const built = buildRoute(doc, { ...options, held });
+      return built === null
+        ? null
+        : {
+            steps: built.stages.flatMap((stage) => stage.steps),
+            html: routeToHtml(built),
+            markdown: () => routeToMarkdown(built),
+          };
+    }
+    const built = buildProtocol(doc, options);
+    return built === null
+      ? null
+      : {
+          steps: built.steps,
+          html: protocolToHtml(built),
+          markdown: () => protocolToMarkdown(built),
+        };
+  }, [doc, checks, wrong, ng, ratioValue, concentrations, primers, gel, held]);
+  const protocol = page;
+  const html = page?.html ?? '';
   const partNames = useMemo(() => {
     const names: string[] = [];
-    for (const s of protocol?.steps ?? []) {
+    for (const s of page?.steps ?? []) {
       if (s.kind !== 'ligation' && s.kind !== 'golden-gate' && s.kind !== 'gibson') continue;
       for (const p of s.parts) if (!names.includes(p.name)) names.push(p.name);
     }
     return names;
-  }, [protocol]);
+  }, [page]);
+  const isRoute = held !== undefined;
 
   const save = (format: 'html' | 'md'): void => {
-    if (protocol === null) return;
-    analytics.track('cloning', 'protocol', format);
+    if (page === null) return;
+    analytics.track('cloning', isRoute ? 'route-protocol' : 'protocol', format);
     const stem = fileNameFor(doc, 'genbank').replace(/\.gb$/, '');
-    download(`${stem}_protocol.${format}`, format === 'html' ? html : protocolToMarkdown(protocol));
+    download(
+      `${stem}_${isRoute ? 'route' : 'protocol'}.${format}`,
+      format === 'html' ? html : page.markdown(),
+    );
   };
 
   return (
@@ -122,7 +156,7 @@ export function ProtocolDialog({
         aria-labelledby="protocol-title"
       >
         <h2 id="protocol-title" className="dialog__title">
-          Protocol for {doc.name}
+          {isRoute ? 'Route protocol' : 'Protocol'} for {doc.name}
         </h2>
         <div className="dialog__body">
           {protocol === null ? (
@@ -174,7 +208,7 @@ export function ProtocolDialog({
               )}
               <iframe
                 className="protocol__preview"
-                title="Protocol preview"
+                title={isRoute ? 'Route protocol preview' : 'Protocol preview'}
                 sandbox=""
                 srcDoc={html}
               />

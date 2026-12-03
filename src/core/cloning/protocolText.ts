@@ -7,6 +7,7 @@ import {
   type ProtocolOligo,
   type ProtocolStep,
 } from './protocol';
+import { type Route, type RouteStage } from './route';
 
 /** A protocol written out as a page, as Markdown or as one self-contained HTML file (#215). */
 
@@ -189,30 +190,45 @@ function blocks(p: Protocol): Block[] {
 
 /** What follows the oligos: the reactions, the diagnostic digest and the colony PCR check. */
 function reactionBlocks(p: Protocol): Block[] {
-  const out: Block[] = [];
-  out.push({ t: 'h2', text: 'Reactions, in order' });
-  if (p.steps.length === 0) out.push({ t: 'p', text: 'The record names no reaction.' });
-  p.steps.forEach((s, i) => {
+  return [
+    ...stepListBlocks(p.steps),
+    ...diagnosticBlocks(p.diagnostics, p.wrongClones),
+    ...colonyBlocks(p.colonyPcr),
+  ];
+}
+
+/** The reactions under their heading, numbered in the order to run them. */
+function stepListBlocks(steps: readonly ProtocolStep[]): Block[] {
+  const out: Block[] = [{ t: 'h2', text: 'Reactions, in order' }];
+  if (steps.length === 0) out.push({ t: 'p', text: 'The record names no reaction.' });
+  steps.forEach((s, i) => {
     const b = stepBlocks(s);
     const first = b[0];
     if (first?.t === 'h3') b[0] = { t: 'h3', text: `${String(i + 1)}. ${first.text}` };
     out.push(...b);
   });
-  out.push({ t: 'h2', text: 'Expected diagnostic digest' });
-  if (p.diagnostics.length === 0) {
+  return out;
+}
+
+/** The digests to check a molecule by under their heading, beside the wrong clones' lanes when there are any. */
+function diagnosticBlocks(
+  diagnostics: readonly DiagnosticDigest[],
+  wrong: Protocol['wrongClones'],
+): Block[] {
+  const out: Block[] = [{ t: 'h2', text: 'Expected diagnostic digest' }];
+  if (diagnostics.length === 0) {
     out.push({
       t: 'p',
       text: 'No enzyme in the set in use cuts the product between once and six times.',
     });
   } else {
-    const wrong = p.wrongClones;
     out.push({
       t: 'table',
       head:
         wrong.length === 0
           ? ['Enzyme', 'Cuts', 'Bands']
           : ['Enzyme', 'Cuts', 'Product', ...wrong.map((w) => w.name)],
-      rows: p.diagnostics.map(diagnosticRows),
+      rows: diagnostics.map(diagnosticRows),
     });
     if (wrong.length === 0) {
       out.push({
@@ -230,14 +246,20 @@ function reactionBlocks(p: Protocol): Block[] {
       });
     }
   }
-  if (p.colonyPcr.length > 0) {
+  return out;
+}
+
+/** The colony PCR check under its heading; nothing when no pair was designed. */
+function colonyBlocks(colonyPcr: Protocol['colonyPcr']): Block[] {
+  const out: Block[] = [];
+  if (colonyPcr.length > 0) {
     const sizes = (bands: readonly number[] | null): string =>
       bands === null ? 'n/a' : bands.length === 0 ? 'no band' : bands.map(bp).join(' + ');
     out.push({ t: 'h2', text: 'Colony PCR check' });
     out.push({
       t: 'table',
       head: ['Spans', 'Forward', 'Reverse', 'Clone', 'Empty vector', 'Insert reversed'],
-      rows: p.colonyPcr.map((c) => [
+      rows: colonyPcr.map((c) => [
         c.spans,
         `${c.forward.name}: ${c.forward.sequence}`,
         `${c.reverse.name}: ${c.reverse.sequence}`,
@@ -411,4 +433,87 @@ export function batchProtocolToHtml(
   without: readonly string[] = [],
 ): string {
   return htmlOf('Batch protocol', batchBlocks(protocols, without));
+}
+
+// ------------------------------------------------------------------ a route, in stages
+
+/** A stage's blocks one level down, so its sections sit under the stage's own heading. */
+function demoted(page: readonly Block[]): Block[] {
+  return page.map((b) => (b.t === 'h2' ? { ...b, t: 'h3' } : b.t === 'h3' ? { ...b, t: 'h4' } : b));
+}
+
+/** How a stage's product is checked: its digests, or why none can be suggested here. */
+function stageCheckBlocks(stage: RouteStage, route: Route, last: boolean): Block[] {
+  const check = stage.check;
+  switch (check.kind) {
+    case 'digests':
+      return [
+        ...diagnosticBlocks(check.diagnostics, last ? route.wrongClones : []),
+        ...(last ? colonyBlocks(route.colonyPcr) : []),
+      ];
+    case 'not-held':
+      return [
+        { t: 'h2', text: 'Expected diagnostic digest' },
+        {
+          t: 'p',
+          text: `Cannot be worked out here: no open tab, kept file or named version in this browser is this molecule (${check.checksum}), and the record of how it was made holds its name and size, not its bases. Open the file that holds it and use Protocol… there.`,
+        },
+      ];
+    case 'no-checksum':
+      return [
+        { t: 'h2', text: 'Expected diagnostic digest' },
+        {
+          t: 'p',
+          text: 'Cannot be worked out: the record has no checksum for this molecule (a history read from a SnapGene file keeps none), so it cannot be matched to a file, and the record holds its name and size, not its bases.',
+        },
+      ];
+  }
+}
+
+function routeBlocks(r: Route): Block[] {
+  const n = r.stages.length;
+  const out: Block[] = [
+    {
+      t: 'p',
+      text: `${bp(r.length)}, ${r.topology}. A route of ${String(n)} ${n === 1 ? 'stage' : 'stages'}, built from what the product records of how it was made: each stage is a construct to make and check before the next one uses it. The programs are the usual ones for each reaction, so follow your supplier's instructions where they differ. The oligos of every stage are in one table below, each sequence once.`,
+    },
+  ];
+  for (const c of r.caveats) out.push({ t: 'p', text: c });
+  out.push(...oligoBlocks(r.oligos, 'None: no step of this route used a primer.'));
+  if (r.oligos.length > 0) {
+    out.push({
+      t: 'p',
+      text: `${String(r.oligos.length)} ${r.oligos.length === 1 ? 'oligo' : 'oligos'} for ${String(n)} ${n === 1 ? 'stage' : 'stages'}. Two different oligos the record gives one name are told apart by the product they make.`,
+    });
+  }
+  r.stages.forEach((stage, i) => {
+    const last = i === n - 1;
+    out.push({
+      t: 'h2',
+      text: `Stage ${String(stage.number)} of ${String(n)}: ${stage.product}`,
+    });
+    out.push({
+      t: 'p',
+      text: `${bp(stage.length)}, ${stage.topology}${stage.checksum === null ? '' : `, ${stage.checksum}`}.${
+        stage.uses.length === 0
+          ? ''
+          : ` Starts from ${stage.uses
+              .map((u) => `${u.name} (stage ${String(u.stage)})`)
+              .join(' and ')}.`
+      }`,
+    });
+    for (const note of stage.notes) out.push({ t: 'p', text: note });
+    out.push(...demoted([...stepListBlocks(stage.steps), ...stageCheckBlocks(stage, r, last)]));
+  });
+  return out;
+}
+
+/** The route as Markdown. */
+export function routeToMarkdown(r: Route): string {
+  return markdownOf(`Route protocol: ${r.product}`, routeBlocks(r));
+}
+
+/** The route as one HTML page with its own styles, ready to print. */
+export function routeToHtml(r: Route): string {
+  return htmlOf(`Route protocol: ${r.product}`, routeBlocks(r));
 }

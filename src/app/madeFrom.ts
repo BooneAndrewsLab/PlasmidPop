@@ -189,3 +189,24 @@ export function findAsMade(
   }
   return null;
 }
+
+/**
+ * The documents the open tabs hold for each of `wanted`, as checksum →
+ * document: a tab's present first, then a named state of a tab's history
+ * (item 162). What a route protocol works a stage's check out from.
+ */
+export function documentsInTabs(
+  tabs: readonly { readonly history: History<SeqDocument> }[],
+  wanted: readonly string[],
+): Map<string, SeqDocument> {
+  const want = new Set(wanted);
+  const out = new Map<string, SeqDocument>();
+  if (want.size === 0) return out;
+  const offer = (doc: SeqDocument): void => {
+    const checksum = cachedChecksum(doc);
+    if (checksum !== null && want.has(checksum) && !out.has(checksum)) out.set(checksum, doc);
+  };
+  for (const tab of tabs) offer(tab.history.present);
+  for (const tab of tabs) for (const named of namedStates(tab.history)) offer(named.state);
+  return out;
+}

@@ -1109,6 +1109,61 @@ enzyme buffer data, so a digest says to take it from the supplier's table. A
 tree trimmed to 64 molecules, or a product edited after it was made, is
 noted at the top of the page.
 
+### A protocol for a whole route
+
+A construct is often made in two or three rounds: a first plasmid is
+assembled, checked, and then cut or amplified to make the next. The tree of
+such a product holds every round, and **Protocol…** lists all of its
+reactions as one list for the final product. **Route protocol…**, beside it
+under the **Made from** tree, writes the same record as a route instead. It
+appears when the tree has more than one construct in it.
+
+1. Open the final product and go to the **History** tab.
+2. Expand **Made from** and click **Route protocol…**.
+3. Fill in the amounts as for a protocol, then **Download HTML** or
+   **Download Markdown** (`name_route.html`).
+
+The page has:
+
+- **one list of the oligos to order** for the whole route. An oligo with the
+  same bases in two rounds is listed once, with every product it is used
+  for. Its name is the one the record gives it, and the reactions use that
+  name throughout. Two different oligos recorded under one name — every
+  PCR's _Forward_ and _Reverse_ — are told apart by the product they make:
+  _Forward (GFP PCR)_, _Forward (RFP PCR)_. The same tree always gives the
+  same names;
+- **a stage for each construct**, in the order to make them: a circular
+  molecule that a ligation, an assembly, a Gateway reaction or a mutagenesis
+  made, which you would transform and check before using it. A PCR product
+  or a fragment is part of the stage that uses it. A construct that two
+  branches of the tree both use is one stage, made once. The last stage is
+  the document itself;
+- for each stage, its **reactions, in order**, as in a protocol, and what it
+  **starts from** when that is the product of an earlier stage;
+- for each stage, its own **expected diagnostic digest**, when this browser
+  holds that exact molecule: in an open tab, among the documents kept in
+  this browser, or as a
+  [named state](13-history.md#a-named-state-is-a-version) of one of them,
+  matched by checksum as **Open** in the tree is. The record of how a
+  product was made holds names, sizes and checksums but no bases, so for a
+  stage nothing holds, the page says the digest **cannot be worked out
+  here**, with the molecule's checksum, rather than suggest one. Open the
+  file that holds that construct and the page fills it in. A tree read from
+  a SnapGene file has no checksums, and its stages say that;
+- the wrong-clone lanes and the colony PCR check for the last stage, the
+  document, as in its protocol.
+
+When a construct was edited in PlasmidPop after it was made and before the
+next round used it, the stage that uses it says so: the record does not say
+what the edit was, the earlier stage describes the molecule as it was made,
+and what went into the next round is the edited one. Name the state you
+used ([A named state is a version](13-history.md#a-named-state-is-a-version))
+and the tree can find it.
+
+Nothing is simulated again to write the page, and nothing is planned ahead:
+a route protocol describes a product that has been made in PlasmidPop, round
+by round.
+
 ## Not yet
 
 How much more readily a short product amplifies than a long one is not

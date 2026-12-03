@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
   type LineageNode,
@@ -6,6 +6,8 @@ import {
   type SeqDocument,
   describeLineage,
   describeLineageStep,
+  routeStageChecksums,
+  routeStageCount,
 } from '@/core';
 
 import { analytics } from '../analytics';
@@ -14,6 +16,7 @@ import {
   type FoundState,
   ancestorChecksums,
   cachedChecksum,
+  documentsInTabs,
   findAsMade,
   heldInTabs,
   mergeHeld,
@@ -224,6 +227,48 @@ function useHeld(
 }
 
 /**
+ * The route protocol's dialog (#480, item 162): the protocol dialog in its
+ * route mode, given the molecules this browser holds for the route's
+ * stages. The tabs answer at once; the stored documents and named versions
+ * are read when the dialog opens, and until they arrive, or where nothing
+ * holds a stage, the page says that stage's digest cannot be worked out.
+ */
+function RouteProtocolDialog({
+  doc,
+  lineage,
+  documentId,
+  onClose,
+}: {
+  readonly doc: SeqDocument;
+  readonly lineage: LineageNode;
+  readonly documentId: string | null;
+  readonly onClose: () => void;
+}) {
+  const { documents } = useEditorState();
+  const wanted = useMemo(() => routeStageChecksums(lineage), [lineage]);
+  const inTabs = useMemo(() => documentsInTabs(documents, wanted), [documents, wanted]);
+  const [stored, setStored] = useState<ReadonlyMap<string, SeqDocument>>(new Map());
+  const missing = useMemo(() => wanted.filter((c) => !inTabs.has(c)), [wanted, inTabs]);
+  useEffect(() => {
+    if (missing.length === 0) return;
+    let live = true;
+    void persistence.loadHeld(missing).then((found) => {
+      // Nothing found changes nothing: the stages already say so.
+      if (live && found.size > 0) setStored(found);
+    });
+    return () => {
+      live = false;
+    };
+  }, [missing]);
+  const held = useCallback(
+    (checksum: string) => inTabs.get(checksum) ?? stored.get(checksum) ?? null,
+    [inTabs, stored],
+  );
+  const route = useMemo(() => ({ held }), [held]);
+  return <ProtocolDialog doc={doc} documentId={documentId} route={route} onClose={onClose} />;
+}
+
+/**
  * What the document was made from (#67, item 52): the product at the top,
  * each molecule under the one made from it, with how it was made, its size
  * and checksum, and an Open for each the browser still holds. Nothing for a
@@ -248,7 +293,9 @@ function MadeFromTree({
   // A root with no checksum cannot say (SnapGene keeps none, #85), as
   // `editedSinceMade` has it: it is not "edited since" from the moment it opens.
   const edited = lineage.checksum !== null && lineage.checksum !== cachedChecksum(doc);
-  const [protocol, setProtocol] = useState(false);
+  const [protocol, setProtocol] = useState<'product' | 'route' | null>(null);
+  // A tree with one construct in it has no route: the protocol is it.
+  const stages = useMemo(() => routeStageCount(lineage), [lineage]);
   // What a search for the molecule as made gave, for the document it was made on.
   const [made, setMade] = useState<{
     readonly doc: SeqDocument;
@@ -294,11 +341,26 @@ function MadeFromTree({
           className="button button--small"
           data-tip="Oligos to order, reactions and the expected gel, as a page to take to the bench"
           onClick={() => {
-            setProtocol(true);
+            setProtocol('product');
           }}
         >
           Protocol…
         </button>
+        {stages > 1 && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="button button--small"
+              data-tip={`The whole route as one page: ${String(stages)} constructs in the order to make them, each with its reactions and its check, and one list of the oligos to order`}
+              onClick={() => {
+                setProtocol('route');
+              }}
+            >
+              Route protocol…
+            </button>
+          </>
+        )}
       </p>
       {foundMade !== null && (
         <HistoryStepDialog
@@ -312,12 +374,22 @@ function MadeFromTree({
           }}
         />
       )}
-      {protocol && (
+      {protocol === 'product' && (
         <ProtocolDialog
           doc={doc}
           documentId={documentId}
           onClose={() => {
-            setProtocol(false);
+            setProtocol(null);
+          }}
+        />
+      )}
+      {protocol === 'route' && (
+        <RouteProtocolDialog
+          doc={doc}
+          lineage={lineage}
+          documentId={documentId}
+          onClose={() => {
+            setProtocol(null);
           }}
         />
       )}

@@ -179,6 +179,70 @@ describe('Protocol dialog (#215)', () => {
     expect(md?.[1]).toMatch(/^# Protocol: pMade/);
   });
 
+  it('writes the route instead when asked: stages, their checks, and its own file names (item 162)', () => {
+    const first = SeqDocument.create({
+      name: 'pFirst',
+      topology: 'circular',
+      sequence: `GAATTC${filler(1200, 3)}GGATCC${filler(1400, 4)}`,
+    });
+    const firstNode: LineageNode = {
+      name: 'pFirst',
+      checksum: 'cdseguid=FIRSTFIRSTFIRSTFIRSTFIRSTFI',
+      topology: 'circular',
+      length: first.length,
+      step: {
+        op: 'golden-gate',
+        parents: [leaf('pDest', 3000), leaf('insA', 600)],
+        enzymes: ['BsaI'],
+        flipped: [false, false],
+      },
+    };
+    const second = withLineage(made.setMetadata({ lineage: null }).rename('pSecond'), {
+      op: 'golden-gate',
+      parents: [firstNode, leaf('insB', 700)],
+      enzymes: ['BsmBI'],
+      flipped: [false, false],
+    });
+    const download = vi.fn();
+    const asked: string[] = [];
+    const none = { held: () => null };
+    const { rerender } = render(
+      <ProtocolDialog doc={second} route={none} onClose={noop} download={download} />,
+    );
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      'Route protocol for pSecond',
+    );
+    const page = (): string =>
+      screen.getByTitle('Route protocol preview').getAttribute('srcdoc') ?? '';
+    expect(page()).toContain('<h2>Stage 1 of 2: pFirst</h2>');
+    expect(page()).toContain('<h2>Stage 2 of 2: pSecond</h2>');
+    expect(page()).toContain('Cannot be worked out here');
+    // The amounts are asked for the parts of every stage.
+    expect(screen.getByLabelText('Concentration of insA')).toBeTruthy();
+    expect(screen.getByLabelText('Concentration of insB')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Concentration of insA'), { target: { value: '10' } });
+    expect(page()).toContain('<th>µL</th>');
+
+    // The molecule arrives (a stored document read, a tab opened): its digest is worked out.
+    const some = {
+      held: (checksum: string) => {
+        asked.push(checksum);
+        return first;
+      },
+    };
+    rerender(<ProtocolDialog doc={second} route={some} onClose={noop} download={download} />);
+    expect(asked).toContain('cdseguid=FIRSTFIRSTFIRSTFIRSTFIRSTFI');
+    expect(page()).not.toContain('Cannot be worked out');
+
+    fireEvent.click(screen.getByText('Download HTML'));
+    fireEvent.click(screen.getByText('Download Markdown'));
+    const [html, md] = download.mock.calls as [string, string][][];
+    expect(html?.[0]).toBe('pSecond_route.html');
+    expect(html?.[1]).toMatch(/^<!doctype html>/);
+    expect(md?.[0]).toBe('pSecond_route.md');
+    expect(md?.[1]).toMatch(/^# Route protocol: pSecond/);
+  });
+
   it('closes on Escape', () => {
     const onClose = vi.fn();
     render(<ProtocolDialog doc={made} onClose={onClose} />);

@@ -78,6 +78,17 @@ function product(backboneOf: SeqDocument, insertOf: SeqDocument): SeqDocument {
   );
 }
 
+/**
+ * Lets the tree's lookups in storage land inside `act`: they are asked for
+ * again whenever a tab opens, and storage answers in the order it was asked.
+ */
+async function storageSettled(): Promise<void> {
+  await act(async () => {
+    await persistence.findStoredByChecksums(['none']);
+    await persistence.findStoredVersionsByChecksums(['none']);
+  });
+}
+
 function openTree(): HTMLElement {
   fireEvent.click(screen.getByText('Made from'));
   return screen.getByRole('list', { name: 'Made from' });
@@ -223,6 +234,7 @@ describe('Made from, in the History tab (#67)', () => {
     expect(editorStore.getState().documents).toHaveLength(3);
     // pIns itself has not moved.
     expect(editorStore.documentState(insertId)?.history.present).toBe(moved);
+    await storageSettled();
   });
 
   it('opens a named state of a stored document’s history, and a document of its own wins over one', async () => {
@@ -346,6 +358,69 @@ describe('Made from, in the History tab (#67)', () => {
     const tree = openTree();
     expect(within(tree).getByText('this document')).toBeTruthy();
     expect(within(tree).queryByRole('button', { name: 'What changed' })).toBeNull();
+  });
+
+  it('offers the route protocol only for a tree with more than one construct (#480)', () => {
+    act(() => {
+      editorStore.openDocument(product(vector, insert));
+    });
+    render(<HistoryPanel />);
+    openTree();
+    expect(screen.getByRole('button', { name: 'Protocol…' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Route protocol…' })).toBeNull();
+  });
+
+  it('writes a two-round product as a route, checking the first construct where the browser holds it', async () => {
+    for (const d of await getRepository().list()) await getRepository().remove(d.id);
+    const first = product(vector, insert);
+    const second = product(first, stranger);
+    act(() => {
+      editorStore.openDocument(second);
+    });
+    render(<HistoryPanel />);
+    openTree();
+    // The section's toggle event is a task of its own; let it land, and the lookups it starts.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await storageSettled();
+    const page = (): string =>
+      screen.getByTitle('Route protocol preview').getAttribute('srcdoc') ?? '';
+    fireEvent.click(screen.getByRole('button', { name: 'Route protocol…' }));
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      'Route protocol for pVec+pIns',
+    );
+    expect(page()).toContain('<h2>Stage 1 of 2: pVec+pIns</h2>');
+    expect(page()).toContain('Starts from pVec+pIns (stage 1).');
+    // Nothing in the browser is the first construct: said, not invented.
+    expect(page()).toContain('Cannot be worked out here');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    // Kept in this browser, its digest is worked out once storage answers.
+    await getRepository().save('first-construct', first, null);
+    fireEvent.click(screen.getByRole('button', { name: 'Route protocol…' }));
+    await waitFor(() => {
+      expect(page()).not.toContain('Cannot be worked out');
+    });
+    expect(page().match(/<h3>Expected diagnostic digest<\/h3>/g)).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await getRepository().remove('first-construct');
+
+    // Or held as a named state of a tab that has moved on.
+    let firstId = '';
+    act(() => {
+      firstId = editorStore.openDocument(first);
+      editorStore.apply({ type: 'insert', position: 5, text: 'T' });
+      editorStore.apply({ type: 'delete', range: { start: 5, end: 6 } });
+      editorStore.apply({ type: 'insert', position: 30, text: 'AAA' });
+      editorStore.nameHistoryState(2, 'as cloned');
+      editorStore.activateDocument(
+        editorStore.getState().documents.find((d) => d.documentId !== firstId)?.documentId ?? null,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Route protocol…' }));
+    expect(page()).not.toContain('Cannot be worked out');
+    await storageSettled();
   });
 
   it('shows the lineage an opened fragment carries', () => {

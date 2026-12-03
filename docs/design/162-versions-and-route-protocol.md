@@ -1,7 +1,7 @@
 # 162. Named versions and a route protocol
 
 Steps 1 and 2 of #365 (cloning routes), as #479 and #480. Step 3, plans that
-pin to a version, is not built here; what these two steps settle for it is at
+pin to a version, is #481 and is not built here; what these two steps settle for it is at
 the end.
 
 #365 was written before items 5, 51, 22 and 78 were read, and reading them
@@ -111,6 +111,11 @@ history starts from, or the first step for a mutagenesis. Not found (the
 steps went past the limit, the document was read from a file), it says the
 version as made is not in this history, and nothing is guessed.
 
+Found on the way: the tree called a root with no checksum **edited since**
+(a SnapGene history, which keeps none), though `editedSinceMade` already
+answered false for one. It now reads **this document**, and has no
+**What changed**.
+
 ### What does not travel
 
 Versions are not written to GenBank files or share links. A file and a link
@@ -142,8 +147,9 @@ writes the same record as a route (`src/core/cloning/route.ts`):
 - **A molecule made once is a stage once.** Two branches that name the same
   molecule (the same checksum) share the stage; the flat protocol lists its
   reactions twice.
-- **Each stage has its reactions**, from the per-product code (`stepFor`,
-  factored out of `collectSteps`), **and its own diagnostic digest**
+- **Each stage has its reactions**, from the per-product code
+  (`protocolStepFor`, factored out of `collectSteps`), **and its own
+  diagnostic digest**
   (`diagnosticDigests`) when the browser holds that exact molecule: an open
   tab, a stored document or a named version, matched by checksum as the
   tree's **Open** is. The lineage holds no sequences, so a stage nobody
@@ -168,8 +174,9 @@ writes the same record as a route (`src/core/cloning/route.ts`):
 - **Delivered as the protocol is:** the same dialog (`ProtocolDialog` with
   `route`), previewed in the sandboxed frame, downloaded as HTML or
   Markdown (`<name>_route.html`), on the same block model. The stored
-  documents and versions the stages need are read when the dialog opens;
-  until they answer, and where they do not, a stage reads as not held.
+  documents and versions the stages need (`routeStageChecksums`, so only
+  those) are read when the dialog opens (`persistence.loadHeld`); until
+  they answer, and where they do not, a stage reads as not held.
 
 Usage event: `cloning / route-protocol`, named `html` or `md`.
 

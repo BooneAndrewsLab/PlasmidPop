@@ -55,3 +55,7 @@ renderers share, so the two formats cannot drift apart.
 fit the HTML); a primers TSV beside the page (Primers already exports the
 collection as CSV); buffer and heat-inactivation data, which would need a
 supplier table we may redistribute.
+
+**Since item 162** (#480) the same record is also written as a route, in
+stages with a check per construct: **Route protocol…** beside this button.
+`protocolStepFor`, `treeOligos` and the text blocks here are what it reuses.

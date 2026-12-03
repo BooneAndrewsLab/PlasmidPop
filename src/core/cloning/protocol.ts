@@ -342,6 +342,69 @@ function assemblyStep(
   };
 }
 
+/**
+ * The reaction that made `node`, as a step of a protocol; null for a molecule
+ * the record has no reaction for: a leaf, or a branch pruned to `elided`.
+ */
+export function protocolStepFor(node: LineageNode, options: ProtocolOptions): ProtocolStep | null {
+  const step = node.step;
+  if (step === null || step.op === 'elided') return null;
+  switch (step.op) {
+    case 'pcr':
+      return pcrStep(node, step, options.collection);
+    case 'digest':
+      return {
+        kind: 'digest',
+        product: node.name,
+        productLength: node.length,
+        template: step.parents[0]?.name ?? 'template',
+        templateLength: step.parents[0]?.length ?? 0,
+        enzymes: step.enzymes,
+        uncut: step.uncut,
+        notes: digestNotes(step.enzymes, step.uncut),
+      };
+    case 'ligation':
+    case 'golden-gate':
+    case 'gibson':
+      // Overlap-extension joins by polymerase, not by an assembly mix: the
+      // fragments are the ones' PCR products listed before it, and the
+      // reaction is run without the outer primers (#216).
+      if (step.op === 'gibson' && step.kit === 'overlap-extension') {
+        return {
+          kind: 'other',
+          product: node.name,
+          productLength: node.length,
+          description: `${describeLineageStep(step)}: mix the first-round products in equimolar amounts, run about 10 cycles with no primers so they anneal at their overlaps and extend, then add the outer primers`,
+          parts: step.parents.map((p) => p.name),
+        };
+      }
+      // Yeast joins by the cell's own recombination, not in a 50 °C tube, so
+      // the Gibson recipe does not apply either (#411).
+      if (step.op === 'gibson' && step.kit === 'yeast') {
+        return {
+          kind: 'other',
+          product: node.name,
+          productLength: node.length,
+          description: `${describeLineageStep(step)}: co-transform the linearised vector and the other parts into yeast and select the transformants; no assembly mix is needed`,
+          parts: step.parents.map((p) => p.name),
+        };
+      }
+      return assemblyStep(node, step, options);
+    case 'mutagenesis':
+    case 'gateway':
+    case 'phosphates':
+    case 'edited':
+    case 'other':
+      return {
+        kind: 'other',
+        product: node.name,
+        productLength: node.length,
+        description: describeLineageStep(step),
+        parts: step.parents.map((p) => p.name),
+      };
+  }
+}
+
 /** The reactions of a tree, parents before what they made. */
 function collectSteps(
   node: LineageNode,
@@ -352,72 +415,17 @@ function collectSteps(
   const step = node.step;
   if (step === null) return;
   if (step.op === 'elided') {
-    caveats.push(
-      `${String(step.nodes)} earlier molecule(s) below ${node.name} were left out of the record to keep it small.`,
-    );
+    caveats.push(elidedCaveat(node, step.nodes));
     return;
   }
   for (const p of step.parents) collectSteps(p, options, out, caveats);
-  switch (step.op) {
-    case 'pcr':
-      out.push(pcrStep(node, step, options.collection));
-      return;
-    case 'digest':
-      out.push({
-        kind: 'digest',
-        product: node.name,
-        productLength: node.length,
-        template: step.parents[0]?.name ?? 'template',
-        templateLength: step.parents[0]?.length ?? 0,
-        enzymes: step.enzymes,
-        uncut: step.uncut,
-        notes: digestNotes(step.enzymes, step.uncut),
-      });
-      return;
-    case 'ligation':
-    case 'golden-gate':
-    case 'gibson':
-      // Overlap-extension joins by polymerase, not by an assembly mix: the
-      // fragments are the ones' PCR products listed before it, and the
-      // reaction is run without the outer primers (#216).
-      if (step.op === 'gibson' && step.kit === 'overlap-extension') {
-        out.push({
-          kind: 'other',
-          product: node.name,
-          productLength: node.length,
-          description: `${describeLineageStep(step)}: mix the first-round products in equimolar amounts, run about 10 cycles with no primers so they anneal at their overlaps and extend, then add the outer primers`,
-          parts: step.parents.map((p) => p.name),
-        });
-        return;
-      }
-      // Yeast joins by the cell's own recombination, not in a 50 °C tube, so
-      // the Gibson recipe does not apply either (#411).
-      if (step.op === 'gibson' && step.kit === 'yeast') {
-        out.push({
-          kind: 'other',
-          product: node.name,
-          productLength: node.length,
-          description: `${describeLineageStep(step)}: co-transform the linearised vector and the other parts into yeast and select the transformants; no assembly mix is needed`,
-          parts: step.parents.map((p) => p.name),
-        });
-        return;
-      }
-      out.push(assemblyStep(node, step, options));
-      return;
-    case 'mutagenesis':
-    case 'gateway':
-    case 'phosphates':
-    case 'edited':
-    case 'other':
-      out.push({
-        kind: 'other',
-        product: node.name,
-        productLength: node.length,
-        description: describeLineageStep(step),
-        parts: step.parents.map((p) => p.name),
-      });
-      return;
-  }
+  const made = protocolStepFor(node, options);
+  if (made !== null) out.push(made);
+}
+
+/** What a protocol says where a long tree was pruned below `node`. */
+export function elidedCaveat(node: LineageNode, nodes: number): string {
+  return `${String(nodes)} earlier molecule(s) below ${node.name} were left out of the record to keep it small.`;
 }
 
 /** The oligos of a mutagenesis step, which the lineage keeps without names. */
@@ -431,6 +439,22 @@ function mutagenesisOligos(
   );
 }
 
+/** The oligos the reaction that made `node` used: a PCR's two, a mutagenesis's two, else none. */
+export function nodeOligos(
+  node: LineageNode,
+  collection: ProtocolOptions['collection'],
+): ProtocolOligo[] {
+  const step = node.step;
+  if (step === null) return [];
+  if (step.op === 'pcr') {
+    return [
+      oligoFor(step.forward.name, step.forward.sequence, node.name, collection),
+      oligoFor(step.reverse.name, step.reverse.sequence, node.name, collection),
+    ];
+  }
+  return step.op === 'mutagenesis' ? mutagenesisOligos(node, step, collection) : [];
+}
+
 function collectOligos(
   node: LineageNode,
   collection: ProtocolOptions['collection'],
@@ -439,16 +463,7 @@ function collectOligos(
   const step = node.step;
   if (step === null || step.op === 'elided') return;
   for (const p of step.parents) collectOligos(p, collection, out);
-  const found: ProtocolOligo[] =
-    step.op === 'pcr'
-      ? [
-          oligoFor(step.forward.name, step.forward.sequence, node.name, collection),
-          oligoFor(step.reverse.name, step.reverse.sequence, node.name, collection),
-        ]
-      : step.op === 'mutagenesis'
-        ? mutagenesisOligos(node, step, collection)
-        : [];
-  for (const o of found) {
+  for (const o of nodeOligos(node, collection)) {
     const same = out.findIndex((x) => x.sequence === o.sequence);
     if (same < 0) out.push(o);
     else {
@@ -526,16 +541,18 @@ export function diagnosticDigests(
   return out.slice(0, count);
 }
 
-/** The protocol for a document made here, or null when it carries no record of how. */
-export function buildProtocol(doc: SeqDocument, options: ProtocolOptions = {}): Protocol | null {
-  const root = doc.metadata.lineage;
-  if (root === null) return null;
-  const steps: ProtocolStep[] = [];
-  const caveats: string[] = [];
-  collectSteps(root, options, steps, caveats);
+/** Every oligo of a tree, each sequence once, in the order the reactions use them. */
+export function treeOligos(
+  root: LineageNode,
+  collection: ProtocolOptions['collection'],
+): ProtocolOligo[] {
   const oligos: ProtocolOligo[] = [];
-  collectOligos(root, options.collection, oligos);
-  // The check primers are oligos to order too, each once, for the check.
+  collectOligos(root, collection, oligos);
+  return oligos;
+}
+
+/** Adds the colony-PCR check primers to `oligos`: oligos to order too, each once, for the check. */
+export function addCheckOligos(oligos: ProtocolOligo[], options: ProtocolOptions): void {
   for (const check of options.colonyPcr ?? []) {
     for (const o of [check.forward, check.reverse]) {
       const oligo = oligoFor(o.name, o.sequence, 'colony PCR check', options.collection);
@@ -549,11 +566,22 @@ export function buildProtocol(doc: SeqDocument, options: ProtocolOptions = {}): 
       }
     }
   }
-  if (editedSinceMade(doc)) {
-    caveats.push(
-      'The product has been edited since it was made; the reactions describe the molecule as made, and the digests are of the document as it is now.',
-    );
-  }
+}
+
+/** What a protocol says of a product whose bases have changed since it was made. */
+export const EDITED_CAVEAT =
+  'The product has been edited since it was made; the reactions describe the molecule as made, and the digests are of the document as it is now.';
+
+/** The protocol for a document made here, or null when it carries no record of how. */
+export function buildProtocol(doc: SeqDocument, options: ProtocolOptions = {}): Protocol | null {
+  const root = doc.metadata.lineage;
+  if (root === null) return null;
+  const steps: ProtocolStep[] = [];
+  const caveats: string[] = [];
+  collectSteps(root, options, steps, caveats);
+  const oligos = treeOligos(root, options.collection);
+  addCheckOligos(oligos, options);
+  if (editedSinceMade(doc)) caveats.push(EDITED_CAVEAT);
   return {
     product: doc.name,
     length: doc.length,

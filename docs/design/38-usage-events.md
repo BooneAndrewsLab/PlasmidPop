@@ -67,6 +67,10 @@ all — without snooping.
 - **Later additions name their own item.** `features / filter` (item 150):
   a type chip of the Features tab's filter switched, once per visit, with
   no name, so neither the type nor any count is sent.
+  `history / open-state`, `compare-now` (each `named` or `step`, never the
+  name a state was given), `made-from-changed` (`found` or `missing`), the
+  name `version` for `made-from-open`, and `cloning / route-protocol`
+  (`html` or `md`) (item 162).
 - **Reading it.** Behaviour ▸ Events, by category then action/name, with
   _unique events_ for the `trackOnce` ones. `app / start` gives the number
   of visits a release has had, which the rest can be put against.

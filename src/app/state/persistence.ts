@@ -43,7 +43,7 @@ import { saveClient } from '@/workers/saveClient';
 
 import { analytics } from '../analytics';
 import { inexactFeatures, inexactSaveMessage } from '../inexactFeatures';
-import { namedStateByChecksum } from '../madeFrom';
+import { cachedChecksum, namedStateByChecksum } from '../madeFrom';
 import { recallCloneCheck, restoreStoredCloneCheck, storedCloneCheck } from '../cloneCheck';
 import { downloadBlob, downloadText, fileNameFor, snapGeneFileName } from '../saveFile';
 import { documentChecksumLater } from './documentChecksum';
@@ -1074,6 +1074,34 @@ export class PersistenceService {
     }
     editorStore.openHistoryState(found.state, found.name, true);
     return true;
+  }
+
+  /**
+   * The stored molecules that are each of `checksums`, read into documents
+   * (item 162): a stored document, else a named state of a stored history.
+   * For a route protocol's stages, which need the bases and not a tab. One
+   * that does not read, or is not the molecule the index said, is left out.
+   */
+  async loadHeld(checksums: readonly string[]): Promise<Map<string, SeqDocument>> {
+    const out = new Map<string, SeqDocument>();
+    try {
+      const documents = await this.repo.findByChecksums(checksums);
+      const versions = await this.repo.findVersionsByChecksums(
+        checksums.filter((c) => !documents.has(c)),
+      );
+      for (const [checksum, id] of documents) {
+        const doc = (await this.repo.load(id))?.doc;
+        if (doc !== undefined && cachedChecksum(doc) === checksum) out.set(checksum, doc);
+      }
+      for (const [checksum, id] of versions) {
+        const history = (await this.repo.load(id))?.history()?.history;
+        const state = history == null ? null : namedStateByChecksum(history, checksum);
+        if (state !== null) out.set(checksum, state.state);
+      }
+    } catch {
+      // Storage that fails holds nothing: the stages say so.
+    }
+    return out;
   }
 
   /** The stored documents holding each checksum, as checksum → id (#67); empty when storage fails. */
