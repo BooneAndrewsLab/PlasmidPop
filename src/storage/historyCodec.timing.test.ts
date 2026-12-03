@@ -128,8 +128,10 @@ describe('stored history timing', () => {
       expect(loaded?.history()?.history.size).toBe(200);
       // The document is in hand for a parse and a check, not for 200 replayed
       // edits: that is the point of #83, and it is the load that has a user
-      // waiting on it.
-      expectWithin(open, 200);
+      // waiting on it. The relative check below is the assertion; the budget
+      // only catches a catastrophe, because a 1 Mb run alongside a loaded
+      // machine or a CI runner passes 200 ms (it did, at 232-260 ms).
+      expectWithin(open, 2000);
       expect(open).toBeLessThan(rebuild);
     },
     120_000,
