@@ -184,7 +184,9 @@ with no lineage.
   stored origin. Either could hold the exact version a step used after the
   document moved on. The first would mean a checksum of up to 200 states per
   document. For the second, opening would need a new way to open an original
-  that is not a document of its own. Both are follow-ups if wanted.
+  that is not a document of its own. Both are follow-ups if wanted. **Since
+  item 162** the named states of a history are looked in, in the tabs and
+  through an index on the stored rows; the unnamed ones still are not.
 
 ## SnapGene's history
 

@@ -163,6 +163,12 @@ function withStoredRead<D extends SeqDocument | undefined>(
  */
 export interface PreparedWrite {
   readonly row: StoredHistory | null | undefined;
+  /**
+   * The checksums of the history's named states (`versionChecksums`), stored
+   * when `row` is: with a history left alone the stored ones stay, and with
+   * one deleted they go.
+   */
+  readonly versions?: readonly string[];
   readonly text: string;
   readonly originText: string | null;
   readonly now: number;
@@ -183,6 +189,29 @@ export function historyRow(
   if (history === undefined) return undefined;
   if (history?.history.present !== doc) return null;
   return encodeHistory(id, history, undefined, now);
+}
+
+const versionChecksumCache = new WeakMap<SeqDocument, string | null>();
+
+/**
+ * The checksums of a history's named states (item 162), each once: the named
+ * steps, applied or undone, and the named states kept outside the steps.
+ * What `StoredDocument.versions` holds. Worked out once per state: states
+ * are immutable, and this runs on every autosave.
+ */
+export function versionChecksums(history: HistoryToStore['history']): string[] {
+  const out = new Set<string>();
+  const add = (state: SeqDocument): void => {
+    let checksum = versionChecksumCache.get(state);
+    if (checksum === undefined) {
+      checksum = documentChecksum(state)?.text ?? null;
+      versionChecksumCache.set(state, checksum);
+    }
+    if (checksum !== null) out.add(checksum);
+  };
+  for (const k of history.kept) add(k.state);
+  for (const step of history.steps) if (step.name !== undefined) add(step.state);
+  return [...out];
 }
 
 /**
@@ -213,7 +242,8 @@ export class DocumentRepository {
     const row = historyRow(id, doc, history, now);
     const text = writeGenBank(doc);
     const originText = origin === null ? null : writeGenBank(origin.doc);
-    await this.write(id, doc, fileName, provenance, { row, text, originText, now });
+    const versions = row == null || history == null ? [] : versionChecksums(history.history);
+    await this.write(id, doc, fileName, provenance, { row, versions, text, originText, now });
   }
 
   /**
@@ -237,6 +267,7 @@ export class DocumentRepository {
     isCurrent: () => boolean = () => true,
   ): Promise<boolean> {
     const { row, text, originText, now } = prepared;
+    const preparedVersions = prepared.versions ?? [];
     return this.db.transaction(
       'rw',
       this.db.documents,
@@ -260,6 +291,8 @@ export class DocumentRepository {
           originText,
           existing?.createdAt ?? now,
           now,
+          // With the history: left alone, deleted, or written.
+          row === undefined ? (existing?.versions ?? []) : row === null ? [] : preparedVersions,
         );
         await this.db.documents.put(stored);
         await this.db.summaries.put(summaryOf(stored));
@@ -279,6 +312,7 @@ export class DocumentRepository {
     originText: string | null,
     createdAt: number,
     now: number,
+    versions: readonly string[],
   ): StoredDocument {
     const origin = provenance.origin;
     const checksum = documentChecksum(doc)?.text;
@@ -310,6 +344,7 @@ export class DocumentRepository {
           }),
       ...(provenance.derived ? { derived: true } : {}),
       ...(cloneCheck != null && cloneCheck.checksum === checksum ? { cloneCheck } : {}),
+      ...(versions.length === 0 ? {} : { versions: [...versions] }),
     };
   }
 
@@ -552,6 +587,29 @@ export class DocumentRepository {
       .toArray();
     rows.sort((a, b) => a.updatedAt - b.updatedAt);
     for (const row of rows) if (row.checksum !== undefined) found.set(row.checksum, row.id);
+    return found;
+  }
+
+  /**
+   * The stored documents whose history has a named state that is each of
+   * `checksums`, as checksum → document id (item 162). One indexed lookup;
+   * no history is read. Of two documents, the one written last wins.
+   */
+  async findVersionsByChecksums(checksums: readonly string[]): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    if (checksums.length === 0) return found;
+    const wanted = new Set(checksums);
+    const rows = await this.db.documents
+      .where('versions')
+      .anyOf([...checksums])
+      .distinct()
+      .toArray();
+    rows.sort((a, b) => a.updatedAt - b.updatedAt);
+    for (const row of rows) {
+      for (const checksum of row.versions ?? []) {
+        if (wanted.has(checksum)) found.set(checksum, row.id);
+      }
+    }
     return found;
   }
 

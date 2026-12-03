@@ -276,7 +276,14 @@ export async function restoreBackup(
           // A backup from before scratch documents has no kind: all of it was kept.
           // A backup from before item 111 has no parent on its rows: read it
           // from the text, as the upgrade does. One that has both is trusted.
-          const { parentChecksum, parentName, ...rest } = document;
+          // `versions` is indexed, so only a list of strings goes back in;
+          // a backup from before item 162 has none, and the document gets
+          // its own at its next save.
+          const { parentChecksum, parentName, versions, ...rest } = document;
+          const untrusted: unknown = versions;
+          const versionList: string[] = Array.isArray(untrusted)
+            ? untrusted.filter((v): v is string => typeof v === 'string')
+            : [];
           const parent =
             typeof parentChecksum === 'string' && typeof parentName === 'string'
               ? { checksum: parentChecksum, name: parentName }
@@ -284,6 +291,7 @@ export async function restoreBackup(
           const row: StoredDocument = {
             ...rest,
             kind: document.kind ?? 'file',
+            ...(versionList.length === 0 ? {} : { versions: versionList }),
             ...(parent === null
               ? {}
               : { parentChecksum: parent.checksum, parentName: parent.name }),

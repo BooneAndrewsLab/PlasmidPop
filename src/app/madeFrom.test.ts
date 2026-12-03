@@ -1,6 +1,14 @@
 import { History, type LineageNode, SeqDocument } from '@/core';
 
-import { cachedChecksum, findAsMade } from './madeFrom';
+import {
+  type HeldVersion,
+  cachedChecksum,
+  findAsMade,
+  mergeHeld,
+  namedStateByChecksum,
+  namedStates,
+  versionsInTabs,
+} from './madeFrom';
 
 const made = SeqDocument.create({
   name: 'pMade',
@@ -65,5 +73,82 @@ describe('findAsMade (item 162)', () => {
     expect(findAsMade(h, node(made), 0)).toBeNull();
     h = h.named(2, 'made');
     expect(findAsMade(h, node(made), 0)?.title).toBe('“made”');
+  });
+});
+
+describe('named states as held versions (item 162)', () => {
+  const v1 = made.insert(0, 'A');
+  const v2 = made.insert(0, 'AC');
+  const sum = (doc: SeqDocument): string => cachedChecksum(doc) ?? '';
+  const history = History.create(made, { limit: 2 })
+    .push(v1, 'Insert 1 base')
+    .named(1, 'one')
+    .push(v2, 'Insert 1 base')
+    .push(made.insert(0, 'ACG'), 'Insert 1 base')
+    .named(1, 'two');
+
+  it('lists the kept ones first, then the named steps', () => {
+    expect(history.kept.map((k) => k.name)).toEqual(['one']);
+    expect(namedStates(history)).toEqual([
+      { name: 'one', state: v1 },
+      { name: 'two', state: v2 },
+    ]);
+    expect(namedStateByChecksum(history, sum(v2))).toEqual({ name: 'two', state: v2 });
+    // The present and the start are not named states.
+    expect(namedStateByChecksum(history, sum(history.present))).toBeNull();
+    expect(namedStateByChecksum(History.create(made), sum(made))).toBeNull();
+  });
+
+  it('finds them in the tabs, the first tab winning, and only those wanted', () => {
+    const tabs = [
+      { documentId: 'a', history },
+      { documentId: 'b', history },
+      { documentId: 'c', history: History.create(made) },
+    ];
+    expect(versionsInTabs(tabs, [sum(v1), sum(made), 'cdseguid=none'])).toEqual(
+      new Map([[sum(v1), { kind: 'version', id: 'a' }]]),
+    );
+    expect(versionsInTabs(tabs, [])).toEqual(new Map());
+  });
+
+  it('gives a document before a version, a tab’s version before a stored one’s, and its own', () => {
+    const inTabs = new Map<string, HeldVersion>([['x', { kind: 'tab', id: 't' }]]);
+    const tabVersions = new Map<string, HeldVersion>([
+      ['x', { kind: 'version', id: 'own' }],
+      ['y', { kind: 'version', id: 'own' }],
+      ['z', { kind: 'version', id: 'a' }],
+    ]);
+    const held = mergeHeld(
+      inTabs,
+      new Map([
+        ['y', 's'],
+        ['w', 'own'],
+      ]),
+      'own',
+      tabVersions,
+      new Map([
+        ['z', 'far'],
+        ['w', 'own'],
+        ['q', 'far'],
+      ]),
+    );
+    expect(held).toEqual(
+      new Map<string, HeldVersion>([
+        ['x', { kind: 'tab', id: 't' }],
+        ['y', { kind: 'stored', id: 's' }],
+        ['z', { kind: 'version', id: 'a' }],
+        // The tree's own document is never offered as itself, but a named
+        // state of its history is another molecule than where you are.
+        ['w', { kind: 'version', id: 'own' }],
+        ['q', { kind: 'version', id: 'far' }],
+      ]),
+    );
+    // As before without versions.
+    expect(mergeHeld(inTabs, new Map([['y', 's']]), null)).toEqual(
+      new Map<string, HeldVersion>([
+        ['x', { kind: 'tab', id: 't' }],
+        ['y', { kind: 'stored', id: 's' }],
+      ]),
+    );
   });
 });

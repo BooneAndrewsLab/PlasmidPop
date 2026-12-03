@@ -108,6 +108,15 @@ export interface StoredDocument {
    */
   readonly checksum?: string;
   /**
+   * The checksums of the named states of this document's undo history
+   * (item 162), each once, so a molecule a lineage names can be found in a
+   * named version of a document that has since moved on. Multi-entry
+   * indexed from version 15; written by every save that writes the history,
+   * so a row from before then has none until it is next saved. It may name
+   * a state the stored history's budget then left out: opening finds out.
+   */
+  readonly versions?: readonly string[];
+  /**
    * The checksum and name of the molecule this document was first made from
    * (`lineageParent`, item 111), so the products of one parent can be shown
    * together without parsing every text. Absent for a document with no
@@ -408,6 +417,15 @@ export class PlasmidPopDb extends Dexie {
           });
         await tx.table<StoredSummary, string>('summaries').bulkPut(summaries);
       });
+    // Version 15 indexes the checksums of each document's named history
+    // states (item 162), one index entry per checksum. No row is rewritten:
+    // a document gets its `versions` the next time it is saved with its
+    // history, and until then is only not found by a named state's checksum.
+    // Decoding every stored history here to fill them in would be an
+    // upgrade that a single bad row could stop.
+    this.version(15).stores({
+      documents: 'id, updatedAt, name, checksum, kind, *versions',
+    });
   }
 }
 

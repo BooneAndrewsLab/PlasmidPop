@@ -4,7 +4,9 @@ import 'fake-indexeddb/auto';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import {
+  History,
   SeqDocument,
+  documentChecksum,
   documentFromFragment,
   digest,
   findCutSites,
@@ -13,9 +15,10 @@ import {
   ligate,
   recordLigation,
 } from '@/core';
-import { getRepository } from '@/storage';
+import { getDb, getRepository } from '@/storage';
 
 import { editorStore } from '../state/editorStore';
+import { persistence } from '../state/persistence';
 import { HistoryPanel } from './HistoryPanel';
 
 function filler(length: number, seed: number): string {
@@ -184,6 +187,106 @@ describe('Made from, in the History tab (#67)', () => {
     expect(within(tree).getAllByText('pIns').length).toBeGreaterThan(0);
     expect(within(tree).getAllByText('not in this browser').length).toBeGreaterThan(0);
     expect(tree.textContent).toContain('cdseguid');
+  });
+
+  it('opens a named state of an open tab’s history that is the molecule, as a document of its own (item 162)', async () => {
+    for (const d of await getRepository().list()) await getRepository().remove(d.id);
+    // pIns has moved on since it was used, but the state that was used has a name.
+    let insertId = '';
+    act(() => {
+      insertId = editorStore.openDocument(insert);
+      editorStore.apply({ type: 'insert', position: 0, text: 'T' });
+      editorStore.apply({ type: 'delete', range: { start: 0, end: 1 } });
+      editorStore.apply({ type: 'insert', position: 20, text: 'AAA' });
+    });
+    const moved = editorStore.getState().history?.present;
+    act(() => {
+      editorStore.openDocument(product(stranger, insert));
+    });
+    render(<HistoryPanel />);
+    let tree = openTree();
+    // The section's toggle event is a task of its own; let it land.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // Unnamed, the state is not looked at: its history is not hashed.
+    expect(within(tree).queryByRole('button', { name: /pIns/ })).toBeNull();
+    act(() => {
+      editorStore.activateDocument(insertId);
+      editorStore.nameHistoryState(2, 'as used');
+      editorStore.activateDocument(editorStore.getState().documents[1]?.documentId ?? null);
+    });
+    tree = screen.getByRole('list', { name: 'Made from' });
+    fireEvent.click(within(tree).getByRole('button', { name: 'Open version pIns' }));
+    expect(editorStore.document?.name).toBe('pIns (as used)');
+    expect(editorStore.document?.sequence.toString()).toBe(insert.sequence.toString());
+    expect(editorStore.getState().documents).toHaveLength(3);
+    // pIns itself has not moved.
+    expect(editorStore.documentState(insertId)?.history.present).toBe(moved);
+  });
+
+  it('opens a named state of a stored document’s history, and a document of its own wins over one', async () => {
+    // What the tests above left in storage holds pIns as a document.
+    for (const d of await getRepository().list()) await getRepository().remove(d.id);
+    const edited = insert.insert(20, 'AAA');
+    const history = History.create(stranger.insert(0, 'T'))
+      .push(insert, 'Paste')
+      .named(1, 'as used')
+      .push(edited, 'Insert 3 bases');
+    await getRepository().save('moved-insert', edited, 'pIns.gb', undefined, {
+      history,
+      opened: insert,
+      saved: null,
+      origin: null,
+    });
+    act(() => {
+      editorStore.openDocument(product(stranger, insert));
+    });
+    const { unmount } = render(<HistoryPanel />);
+    let tree = openTree();
+    const button = await waitFor(() =>
+      within(tree).getByRole('button', { name: 'Open version pIns' }),
+    );
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(editorStore.document?.name).toBe('pIns (as used)');
+    });
+    expect(editorStore.document?.sequence.toString()).toBe(insert.sequence.toString());
+    // The stored document was not opened in its place.
+    expect(editorStore.documentState('moved-insert')).toBeNull();
+    unmount();
+
+    // With the molecule stored as a document too, that is what Open gives.
+    await getRepository().save('whole-insert', insert, 'pIns.gb');
+    act(() => {
+      editorStore.closeAllDocuments();
+      editorStore.openDocument(product(stranger, insert));
+    });
+    render(<HistoryPanel />);
+    tree = openTree();
+    await waitFor(() => within(tree).getByRole('button', { name: 'Open pIns' }));
+    expect(within(tree).queryByRole('button', { name: 'Open version pIns' })).toBeNull();
+    await getRepository().remove('whole-insert');
+    await getRepository().remove('moved-insert');
+  });
+
+  it('says so when the stored history no longer has the named state', async () => {
+    const repo = getRepository();
+    const edited = insert.insert(20, 'AAA');
+    const history = History.create(insert).push(edited, 'Insert 3 bases');
+    await repo.save('lost-insert', edited, 'pIns.gb', undefined, {
+      history,
+      opened: insert,
+      saved: null,
+      origin: null,
+    });
+    // The index says a named state is this molecule; the history has no name.
+    const checksum = documentChecksum(insert)?.text ?? '';
+    await getDb().documents.update('lost-insert', { versions: [checksum] });
+    expect(await persistence.openVersion('lost-insert', checksum)).toBe(false);
+    expect(editorStore.getState().error).toContain('no longer in the history');
+    expect(editorStore.getState().documents).toHaveLength(0);
+    await repo.remove('lost-insert');
   });
 
   it('says the document has been edited since it was made', () => {

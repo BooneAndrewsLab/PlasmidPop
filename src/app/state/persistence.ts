@@ -27,6 +27,7 @@ import {
   REMOVAL_HOLD_MS,
   getRepository,
   historyRow,
+  versionChecksums,
   pickOpenFiles,
   pickSaveFile,
   snapGeneSaveTypes,
@@ -42,6 +43,7 @@ import { saveClient } from '@/workers/saveClient';
 
 import { analytics } from '../analytics';
 import { inexactFeatures, inexactSaveMessage } from '../inexactFeatures';
+import { namedStateByChecksum } from '../madeFrom';
 import { recallCloneCheck, restoreStoredCloneCheck, storedCloneCheck } from '../cloneCheck';
 import { downloadBlob, downloadText, fileNameFor, snapGeneFileName } from '../saveFile';
 import { documentChecksumLater } from './documentChecksum';
@@ -433,6 +435,7 @@ export class PersistenceService {
       { history: d.history, opened: d.openedDoc, saved: d.savedDoc, origin: d.origin?.doc ?? null },
       now,
     );
+    const versions = row == null ? [] : versionChecksums(d.history);
     const origin = d.origin;
     const [text, originText] = await this.genBank(
       origin === null ? [doc] : [doc, origin.doc],
@@ -460,7 +463,7 @@ export class PersistenceService {
         // The clone check's context for this very molecule, if it has one (#327).
         cloneCheck: storedCloneCheck(doc, recallCloneCheck(doc)),
       },
-      { row, text, originText: origin === null ? null : (originText ?? null), now },
+      { row, versions, text, originText: origin === null ? null : (originText ?? null), now },
       () => this.isLatest(id, d),
     );
     if (!written || !this.isLatest(id, d)) return;
@@ -1033,6 +1036,44 @@ export class PersistenceService {
 
   listStored() {
     return this.repo.list();
+  }
+
+  /**
+   * The stored documents with a named history state that is each checksum,
+   * as checksum → document id (item 162); empty when storage fails.
+   */
+  async findStoredVersionsByChecksums(checksums: readonly string[]): Promise<Map<string, string>> {
+    try {
+      return await this.repo.findVersionsByChecksums(checksums);
+    } catch {
+      return new Map();
+    }
+  }
+
+  /**
+   * Opens the named state of document `id`'s history that is the molecule
+   * `checksum`, as a document of its own (item 162); false, with a message,
+   * when there is none any more. The document itself is not opened or
+   * moved: from a tab's history when it has a tab, else from the stored one.
+   */
+  async openVersion(id: string, checksum: string): Promise<boolean> {
+    let history = editorStore.documentState(id)?.history ?? null;
+    if (history === null) {
+      try {
+        history = (await this.repo.load(id))?.history()?.history ?? null;
+      } catch {
+        history = null;
+      }
+    }
+    const found = history === null ? null : namedStateByChecksum(history, checksum);
+    if (found === null) {
+      editorStore.fail(
+        'That named state is no longer in the history kept in this browser, so it cannot be opened.',
+      );
+      return false;
+    }
+    editorStore.openHistoryState(found.state, found.name, true);
+    return true;
   }
 
   /** The stored documents holding each checksum, as checksum → id (#67); empty when storage fails. */

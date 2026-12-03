@@ -24,7 +24,17 @@ molecule shows:
   tab, which it brings to the front, or among the documents kept in this
   browser, which it opens. A molecule is matched by its checksum, not its
   name, so a file edited since it was used does not count, and a renamed
-  one still does. Otherwise it says **not in this browser**: that includes a
+  one still does;
+- **Open version**, when no document is that molecule any more but a
+  [named state](#a-named-state-is-a-version) in some document's history is:
+  the document was edited after it was used, and the state that was used
+  has a name. It opens that state as a
+  [document of its own](#opening-a-state-as-a-document) and leaves the
+  document it belongs to alone. Only named states are looked at, in the
+  open tabs and in the documents kept in this browser; a document not changed
+  since before PlasmidPop looked for versions is found once it has been
+  changed again;
+- otherwise **not in this browser**: that includes a
   molecule that was an [unkept document](02-files.md#unkept-documents) and
   has been removed, which keeps its name, size and checksum in the tree.
 
@@ -160,7 +170,8 @@ removed from this browser.
 A named row shows the short form of its
 [checksum](03-viewing.md#the-checksum) after what the step did, the whole of it
 when you hover: the name is what you called the version, the checksum is
-which molecule it is.
+which molecule it is. The [Made from](#made-from) tree of another document
+finds a version by that checksum, and offers **Open version** for it.
 
 Versions are not written into the files you download or into share links:
 a file is one molecule, and a name is a note to yourself. A

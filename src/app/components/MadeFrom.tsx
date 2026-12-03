@@ -18,6 +18,7 @@ import {
   heldInTabs,
   mergeHeld,
   shortChecksum,
+  versionsInTabs,
 } from '../madeFrom';
 import { editorStore } from '../state/editorStore';
 import { useRemembered } from '../state/panelMemory';
@@ -46,11 +47,19 @@ interface RootState {
   readonly missing: boolean;
 }
 
-function open(held: HeldVersion): void {
+function open(held: HeldVersion, checksum: string): void {
   analytics.track('history', 'made-from-open', held.kind);
   if (held.kind === 'tab') editorStore.activateDocument(held.id);
-  else void persistence.openStored(held.id);
+  else if (held.kind === 'stored') void persistence.openStored(held.id);
+  else void persistence.openVersion(held.id, checksum);
 }
+
+const OPEN_TIP: Readonly<Record<HeldVersion['kind'], string>> = {
+  tab: 'Go to the tab holding this molecule',
+  stored: 'Open this molecule from the files kept in this browser',
+  version:
+    'A named state in the history of a document in this browser is this molecule: open it as a document of its own',
+};
 
 function NodeRow({
   node,
@@ -63,7 +72,8 @@ function NodeRow({
   readonly root: RootState | null;
 }) {
   const step = node.step;
-  const where = node.checksum === null ? undefined : held.get(node.checksum);
+  const checksum = node.checksum;
+  const where = checksum === null ? undefined : held.get(checksum);
   const name = root?.name ?? node.name;
   return (
     <div className="made-from__node">
@@ -94,21 +104,19 @@ function NodeRow({
               'this document'
             )}
           </span>
-        ) : where !== undefined ? (
+        ) : where !== undefined && checksum !== null ? (
           <button
             type="button"
             className="button button--quiet button--small made-from__open"
-            aria-label={`Open ${node.name}`}
-            data-tip={
-              where.kind === 'tab'
-                ? 'Go to the tab holding this molecule'
-                : 'Open this molecule from the files kept in this browser'
+            aria-label={
+              where.kind === 'version' ? `Open version ${node.name}` : `Open ${node.name}`
             }
+            data-tip={OPEN_TIP[where.kind]}
             onClick={() => {
-              open(where);
+              open(where, checksum);
             }}
           >
-            Open
+            {where.kind === 'version' ? 'Open version' : 'Open'}
           </button>
         ) : (
           <span
@@ -186,19 +194,33 @@ function useHeld(
     [documents],
   );
   const inTabs = useMemo(() => heldInTabs(tabs, wanted, documentId), [tabs, wanted, documentId]);
-  const [stored, setStored] = useState<ReadonlyMap<string, string>>(new Map());
+  // The named states of the tabs' histories, only while the tree is shown.
+  const tabVersions = useMemo(
+    () => (shown ? versionsInTabs(documents, wanted) : new Map<string, HeldVersion>()),
+    [documents, wanted, shown],
+  );
+  const [stored, setStored] = useState<{
+    readonly documents: ReadonlyMap<string, string>;
+    readonly versions: ReadonlyMap<string, string>;
+  }>({ documents: new Map(), versions: new Map() });
   useEffect(() => {
     if (!shown || wanted.length === 0) return;
     let live = true;
-    void persistence.findStoredByChecksums(wanted).then((found) => {
-      if (live) setStored(found);
+    void Promise.all([
+      persistence.findStoredByChecksums(wanted),
+      persistence.findStoredVersionsByChecksums(wanted),
+    ]).then(([found, versions]) => {
+      if (live) setStored({ documents: found, versions });
     });
     return () => {
       live = false;
     };
     // Again when a tab opens or closes: a closed tab's document is in storage.
   }, [wanted, shown, documents.length]);
-  return useMemo(() => mergeHeld(inTabs, stored, documentId), [inTabs, stored, documentId]);
+  return useMemo(
+    () => mergeHeld(inTabs, stored.documents, documentId, tabVersions, stored.versions),
+    [inTabs, stored, documentId, tabVersions],
+  );
 }
 
 /**

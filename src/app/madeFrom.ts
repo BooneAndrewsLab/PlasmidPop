@@ -11,7 +11,10 @@ import {
  * a document in local storage whose tab is closed.
  */
 export type HeldVersion =
-  { readonly kind: 'tab'; readonly id: string } | { readonly kind: 'stored'; readonly id: string };
+  | { readonly kind: 'tab'; readonly id: string }
+  | { readonly kind: 'stored'; readonly id: string }
+  /** A named state of the history of document `id`, open or stored (item 162). */
+  | { readonly kind: 'version'; readonly id: string };
 
 const checksums = new WeakMap<SeqDocument, string | null>();
 
@@ -55,15 +58,70 @@ export function heldInTabs(
   return out;
 }
 
-/** The tabs' answers, then storage's for what no tab holds, never the tree's own document. */
+/**
+ * The tabs' answers, then storage's for what no tab holds, never the tree's
+ * own document; then, for what neither holds as a document, a named state
+ * of some history (item 162): a tab's (`tabVersions`) before a stored one's.
+ * The tree's own document may hold such a state: an earlier version of
+ * itself is not where you are.
+ */
 export function mergeHeld(
   inTabs: ReadonlyMap<string, HeldVersion>,
   stored: ReadonlyMap<string, string>,
   exceptId: string | null,
+  tabVersions: ReadonlyMap<string, HeldVersion> = new Map(),
+  storedVersions: ReadonlyMap<string, string> = new Map(),
 ): Map<string, HeldVersion> {
   const out = new Map(inTabs);
   for (const [checksum, id] of stored) {
     if (id !== exceptId && !out.has(checksum)) out.set(checksum, { kind: 'stored', id });
+  }
+  for (const [checksum, held] of tabVersions) if (!out.has(checksum)) out.set(checksum, held);
+  for (const [checksum, id] of storedVersions) {
+    if (!out.has(checksum)) out.set(checksum, { kind: 'version', id });
+  }
+  return out;
+}
+
+/** The named states of a history, those kept outside the steps first, then the named steps. */
+export function namedStates(
+  history: History<SeqDocument>,
+): { readonly name: string; readonly state: SeqDocument }[] {
+  return [
+    ...history.kept.map((k) => ({ name: k.name, state: k.state })),
+    ...history.steps.flatMap((step) =>
+      step.name === undefined ? [] : [{ name: step.name, state: step.state }],
+    ),
+  ];
+}
+
+/** The named state of `history` that is the molecule `checksum`, or null. */
+export function namedStateByChecksum(
+  history: History<SeqDocument>,
+  checksum: string,
+): { readonly name: string; readonly state: SeqDocument } | null {
+  return namedStates(history).find((n) => cachedChecksum(n.state) === checksum) ?? null;
+}
+
+/**
+ * The open tabs with a named history state that is each of `wanted`, as
+ * checksum → that tab's document (item 162). A tab's present is not looked
+ * at here (`heldInTabs` has it). The first tab in the strip wins a tie.
+ */
+export function versionsInTabs(
+  tabs: readonly { readonly documentId: string; readonly history: History<SeqDocument> }[],
+  wanted: readonly string[],
+): Map<string, HeldVersion> {
+  const want = new Set(wanted);
+  const out = new Map<string, HeldVersion>();
+  if (want.size === 0) return out;
+  for (const tab of tabs) {
+    for (const named of namedStates(tab.history)) {
+      const checksum = cachedChecksum(named.state);
+      if (checksum !== null && want.has(checksum) && !out.has(checksum)) {
+        out.set(checksum, { kind: 'version', id: tab.documentId });
+      }
+    }
   }
   return out;
 }
