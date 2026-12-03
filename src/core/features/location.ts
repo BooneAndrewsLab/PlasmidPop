@@ -537,6 +537,8 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
   // merged segment is written back as the same two pieces in the same list.
   const mayMerge = (k: number): boolean => {
     if (!laidOut) return true;
+    // Reversed, two parts of one list would come back written the other way round.
+    if (reverseOrder) return false;
     const a = ordered[k - 1];
     const b = ordered[k];
     return (

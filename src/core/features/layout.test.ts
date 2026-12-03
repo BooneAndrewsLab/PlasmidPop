@@ -101,6 +101,10 @@ describe('location layouts round-trip (item 161)', () => {
     );
     const merged = parseLocation('join(390..400,1..10,AB1.1:1..5)', L, 'circular');
     expect(merged.segments).toEqual([rangeSegment(389, 410)]);
+    // Listed in transcript order on the other strand: kept apart, so written as listed.
+    expect(roundTrip('join(complement(join(1..10,390..400)),AB1.1:1..5)', 'circular')).toBe(
+      'join(complement(join(1..10,390..400)),AB1.1:1..5)',
+    );
     // Different strands: two segments, as written.
     const apart = parseLocation('join(complement(390..400),1..10)', L, 'circular');
     expect(apart.segments).toHaveLength(2);
