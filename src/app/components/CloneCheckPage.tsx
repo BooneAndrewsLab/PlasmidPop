@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 
 import {
   type CheckPair,
@@ -7,6 +7,7 @@ import {
   type SeqDocument,
   formatSpan,
   gelProfile,
+  secondaryReach,
 } from '@/core';
 
 import { copyText } from '../clipboard';
@@ -20,6 +21,8 @@ import { type CloneCheckState, checkPairNames, junctionLabel } from './cloneChec
 import { Gel, type GelLane } from './Gel';
 import { pct, primerFeature, tm } from './primerDesign';
 import { PrimerSettings } from './PrimerSettings';
+import { SecondaryReport } from './SecondaryReport';
+import { unintendedProducts, useSecondaryProducts } from './secondaryProducts';
 
 /** "612" or "—" for no band, "612 + 1,430" for two. */
 function bandText(bands: readonly number[] | null): string {
@@ -81,11 +84,41 @@ function PairDetail({ doc, state, pair, rank, onSaid }: DetailProps) {
   const record = state.record;
   const junctions = record?.junctions.length ?? 2;
   const names = checkPairNames(pair, rank);
+  // The second bands the pair could give on the clone, backbone included
+  // (#364, item 160): products pcr does not draw, from partial sites.
+  const queries = useMemo(
+    () => [
+      {
+        primers: [
+          { name: 'Forward', sequence: pair.forward.sequence },
+          { name: 'Reverse', sequence: pair.reverse.sequence },
+        ],
+        maxProduct: secondaryReach(pair.productLength),
+      },
+    ],
+    [pair],
+  );
+  const secondary = useSecondaryProducts(doc, queries);
+  const scan = secondary.scans?.[0];
+  // What pcr draws is in the Clone lane already, wanted or not.
+  const extra =
+    scan === undefined
+      ? []
+      : unintendedProducts(
+          scan,
+          { forward: pair.forwardSite, reverse: pair.reverseSite },
+          doc.length,
+        ).filter((p) => !p.standard);
+  const extraLengths = extra.map((p) => p.length);
   const lanes: GelLane[] = [];
   if (pair.bands.empty !== null) {
     lanes.push({ profile: gelProfile(pair.bands.empty, gel), label: 'Empty' });
   }
-  lanes.push({ profile: gelProfile(pair.bands.clone, gel), label: 'Clone' });
+  lanes.push({
+    profile: gelProfile([...pair.bands.clone, ...extraLengths], gel),
+    label: 'Clone',
+    secondary: extraLengths,
+  });
   if (pair.bands.flipped !== null) {
     lanes.push({ profile: gelProfile(pair.bands.flipped, gel), label: 'Flipped' });
   }
@@ -184,6 +217,12 @@ function PairDetail({ doc, state, pair, rank, onSaid }: DetailProps) {
             )}
           </dd>
         </dl>
+        <SecondaryReport
+          answer={secondary}
+          products={extra}
+          hidden={scan?.hidden ?? 0}
+          seqLength={doc.length}
+        />
         {pair.problems.length > 0 && (
           <ul className="warns" aria-label="Problems">
             {pair.problems.map((p) => (

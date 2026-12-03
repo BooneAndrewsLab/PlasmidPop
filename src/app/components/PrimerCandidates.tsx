@@ -7,6 +7,7 @@ import {
   type SeqDocument,
   formatDg,
   formatSpan,
+  secondaryReach,
 } from '@/core';
 
 import { copyText } from '../clipboard';
@@ -31,6 +32,8 @@ import {
 } from './primerResults';
 import { type WorkspaceLayout } from '../workspaceController';
 import { SortTh } from './SortTh';
+import { SecondaryReport } from './SecondaryReport';
+import { unintendedProducts, useSecondaryProducts } from './secondaryProducts';
 import { nextRowIndex, toggleSort } from './tableKeys';
 
 /** The pair's two oligos as `primer_bind` features, one undo step (#96). */
@@ -139,6 +142,29 @@ function PairDetail({ doc, design, row, onSaid }: DetailProps) {
   const { pair, index } = row;
   const rank = index + 1;
   const checks = useMemo(() => pairChecks(pair, doc), [pair, doc]);
+  // The second bands this pair could give on the document (#364, item 160).
+  const queries = useMemo(
+    () => [
+      {
+        primers: [
+          { name: 'Forward', sequence: pair.forward.sequence },
+          { name: 'Reverse', sequence: pair.reverse.sequence },
+        ],
+        maxProduct: secondaryReach(pair.productLength),
+      },
+    ],
+    [pair],
+  );
+  const secondary = useSecondaryProducts(doc, queries);
+  const scan = secondary.scans?.[0];
+  const extra =
+    scan === undefined
+      ? []
+      : unintendedProducts(
+          scan,
+          { forward: pair.forwardSite, reverse: pair.reverseSite },
+          doc.length,
+        );
   const product = productRange(pair, doc.length);
   const two = (a: number, b: number): string => `${a} · ${b}`;
   const twoDg = (a: number, b: number): string => `${formatDg(a)} · ${formatDg(b)}`;
@@ -197,6 +223,12 @@ function PairDetail({ doc, design, row, onSaid }: DetailProps) {
             : two(...checks.elsewhere)}
         </span>
       </div>
+      <SecondaryReport
+        answer={secondary}
+        products={extra}
+        hidden={scan?.hidden ?? 0}
+        seqLength={doc.length}
+      />
       <div className="actions">
         <button
           type="button"

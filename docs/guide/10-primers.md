@@ -99,7 +99,10 @@ it folded.
    each primer's best hairpin and self-dimer, of the best dimer between the
    two (**cross-dimer**), the 3′-end pairing of each primer in bases and
    the 3′ pairing between the two (**cross**), and **elsewhere**, whether either
-   primer would also anneal somewhere else on the document. Untick **Show
+   primer would also anneal somewhere else on the document. Under the checks
+   a line says whether the pair would give a
+   [secondary product](#secondary-products-from-partial-annealing-sites) on
+   the document, and lists each one if so. Untick **Show
    on map** to take the drawing and the selection off while keeping the
    pair selected; closing the workspace takes them off too. If you have
    selected something else in the meantime that selection is yours and is
@@ -610,6 +613,10 @@ step, **Save both** keeps the pair in My primers with the band it gives,
 Cloning ▸ PCR with them on this product, so the colony PCR can be
 simulated on any tab. The bands are the ones the PCR simulation gives, run
 on each of the three molecules; sizes include a reused primer's tail. The
+detail also says whether the pair would give a
+[secondary product](#secondary-products-from-partial-annealing-sites) on the
+clone, vector backbone included; one that is predicted is listed and drawn
+in the **Clone** lane as a fainter, dashed band. The
 document's [protocol](12-cloning.md#protocol-for-a-product) then lists the
 best pair across each junction and the best flanking one, and orders
 their oligos.
@@ -617,10 +624,66 @@ their oligos.
 The design runs in the background and the page says so; a design is kept
 with the document until its bases change.
 
+## Secondary products from partial annealing sites
+
+A primer does not need its whole length to prime. A dozen bases at its 3′
+end that pair strongly, or most of the primer with a few mismatches, can
+hold it down for long enough to be extended, and two such sites facing each
+other give a second band. The **Elsewhere** setting and the PCR simulation
+count a site only when 15 or more 3′ bases match with at most two
+mismatches; this check looks for the weaker ones as well.
+
+It runs by itself in three places, on the document in front of you:
+
+- under a selected pair on **Results**;
+- under a selected pair on **Clone check**, on the clone, so the vector
+  backbone is searched with the insert;
+- in **Cloning ▸ PCR**, for the two primers typed in, on the template chosen
+  (see [PCR](12-cloning.md#pcr)).
+
+What counts as a site: the primer's last 5 bases pair exactly; going back
+from there, at least 10 bases are annealed with no more than 4 mismatches;
+and that stretch, paired with the template under it, has a free energy
+(ΔG) of −11 kcal/mol or lower, by the same model as the dimer checks. That
+is about what 13 or 14 matching 3′ bases of even composition give, and about half
+of what a designed primer has at its own site. Both strands are searched,
+through the origin of a circular document. Ambiguity codes in a primer pair
+as they do elsewhere; an N in the document pairs with nothing here.
+
+A product needs one site priming rightwards and one priming leftwards,
+facing each other. One primer can make both and prime itself. Products up
+to 5,000 bp are reported, or up to the wanted product's length when that is
+longer; in PCR also no longer than the polymerase reaches.
+
+Each product is listed with its size and its two sites: which primer, which
+way it points, where it anneals, how many of its bases anneal there, the
+mismatches, and the ΔG. For example:
+
+`1,310 bp: Forward → 3,230–3,253 (24 of 24 nt, ΔG −22.5) and Forward ← 1,075–1,094 (20 of 24 nt, 4 mismatches, ΔG −10.0)`
+
+Here the forward primer makes the band alone: its own site, and a second
+one on the other strand where 20 of its bases anneal with four mismatches.
+The weaker the ΔG of a product's weaker site, the less likely the band; a
+higher annealing temperature is the usual remedy, and another pair the
+sure one. On the gels a predicted secondary product is a fainter band with
+a dashed edge, named as such when pointed at.
+
+**No secondary product predicted on this document** means what it says and
+no more. Only the document is searched. Sites in a genome, in a
+co-transformed plasmid or in any other DNA in the tube are not seen; for a
+genome use Primer-BLAST, below. The prediction is of where a primer could
+be extended, not of how much product a given polymerase, annealing
+temperature and cycle number would make of it.
+
+A document longer than 50 kb is searched in the background, and the line
+reads **Checking for secondary products…** until it is done.
+
 ## Checking specificity with NCBI Primer-BLAST
 
 Whether a pair would also amplify something in a genome cannot be checked
-in the browser: no genome is bundled. **Check specificity…**, under a
+in the browser: no genome is bundled, and the
+[secondary-product check](#secondary-products-from-partial-annealing-sites)
+sees only the document. **Check specificity…**, under a
 selected pair on Results and under a picked pair in
 [My primers](#my-primers), opens NCBI's
 [Primer-BLAST](https://www.ncbi.nlm.nih.gov/tools/primer-blast/) in a new

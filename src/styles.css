@@ -5037,6 +5037,23 @@ button {
   fill: var(--gel-band);
 }
 
+/* A predicted secondary PCR product (#364): fainter, and dashed at its edge. */
+.gel__band--secondary {
+  stroke: var(--gel-band);
+  stroke-width: 0.5;
+  stroke-dasharray: 2 1.5;
+}
+
+.secondary {
+  margin: 6px 0;
+}
+
+.secondary__head {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
+}
+
 .gel__size {
   fill: var(--ink-2);
   font-family: var(--font-ui);

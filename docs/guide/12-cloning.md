@@ -260,6 +260,16 @@ the wrong places.
   product, so you can see whether the bands could be told apart — on the agarose
   percentage and beside the ladder chosen under it (see
   [The gel](07-enzymes.md#the-gel)).
+- **Secondary products.** The products listed come from sites where 15 or
+  more 3′ bases of a primer match. A primer can also be extended from a
+  weaker site, and the panel looks for those on the template too: when two
+  of them, or one and a listed site, face each other, a warning under the
+  list gives the product's size and its two sites, and the gel draws it as a
+  fainter band with a dashed edge. Such a band cannot be shown, shelved or
+  opened; it is a product to avoid, not one to use. The rule, and what the
+  check cannot see (anything outside the template: use Primer-BLAST for a
+  genome), are in
+  [Secondary products](10-primers.md#secondary-products-from-partial-annealing-sites).
 
 Two primers pointing away from each other on a plasmid amplify the long way
 round — inverse PCR, which is how a vector is linearised for a Gibson. It

@@ -213,6 +213,58 @@ describe('PcrPanel', () => {
     expect(screen.queryByRole('group', { name: /^PCR:/ })).toBeNull();
   });
 
+  it('adds the band a partial annealing site would give, and names its two sites (#364)', () => {
+    // The forward primer written at 1,200 on the other strand: its last 14
+    // bases as they are, the eight before them changed, so pcr's own rule
+    // (15 bases) does not prime there and the ΔG rule does.
+    const swap: Readonly<Record<string, string>> = { A: 'C', C: 'A', G: 'T', T: 'G' };
+    const head = FWD.slice(0, 8)
+      .split('')
+      .map((b) => swap[b] ?? b)
+      .join('');
+    const copy = reverseComplement(head + FWD.slice(8));
+    const planted = SeqDocument.create({
+      name: 'pPlanted',
+      sequence: TEXT.slice(0, 1200) + copy + TEXT.slice(1200 + copy.length),
+      topology: 'circular',
+    });
+    act(() => {
+      editorStore.openDocument(planted);
+    });
+    render(<PcrPanel doc={planted} />);
+    type('Forward primer', FWD);
+    type('Reverse primer', REV);
+    // One product by pcr, as before.
+    expect(
+      within(screen.getByRole('list', { name: 'PCR products' })).getAllByRole('listitem'),
+    ).toHaveLength(1);
+    expect(screen.getByText('A secondary product is predicted:')).toBeInTheDocument();
+    const listed = within(screen.getByRole('list', { name: 'Secondary products' })).getAllByRole(
+      'listitem',
+    );
+    expect(listed).toHaveLength(1);
+    // From 201 to the planted site's last base, 1,214, and the primer's other eight bases.
+    expect(listed[0]).toHaveTextContent(
+      /^1,022 bp: Forward → 201–222 \(22 of 22 nt, ΔG −\d+\.\d\) and Forward ← 1,201–1,214 \(14 of 22 nt, ΔG −\d+\.\d\)$/,
+    );
+    expect(screen.getByText(/Only this document is searched/)).toBeInTheDocument();
+    // On the gel it is a band of its own, marked.
+    const gel = screen.getByRole('group', { name: /^PCR: 1,022 \(secondary\), 522 bp/ });
+    expect(gel.querySelectorAll('.gel__band--secondary')).toHaveLength(1);
+    expect(gel.querySelector('[data-secondary="true"]')).toHaveAttribute(
+      'data-tip',
+      '1,022 bp: predicted secondary product',
+    );
+  });
+
+  it('says nothing of secondary products when there are none (#364)', () => {
+    setup();
+    type('Forward primer', FWD);
+    type('Reverse primer', REV);
+    expect(screen.queryByText(/secondary product/i)).toBeNull();
+    expect(document.querySelector('.gel__band--secondary')).toBeNull();
+  });
+
   it('amplifies from another open tab, without drawing on this one', () => {
     const other = SeqDocument.create({
       name: 'pOther',

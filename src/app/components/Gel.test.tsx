@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 import { type GelBand, gelProfile } from '@/core';
 
@@ -138,5 +138,61 @@ describe('Gel', () => {
     expect(width(container.querySelector('svg'))).toBeGreaterThan(
       width(one.container.querySelector('svg')),
     );
+  });
+
+  it('draws a predicted secondary PCR product fainter, names it, and does not offer it to pick (#364)', () => {
+    const picked: number[] = [];
+    const { container } = render(
+      <Gel
+        lanes={[
+          {
+            profile: gelProfile([4321, 1234]),
+            label: 'PCR',
+            secondary: [1234],
+            onPick: (band) => picked.push(band.length),
+          },
+        ]}
+      />,
+    );
+    const marked = container.querySelectorAll('.gel__band--secondary');
+    expect(marked).toHaveLength(1);
+    const { container: plain } = render(
+      <Gel lanes={[{ profile: gelProfile([4321, 1234]), label: 'PCR' }]} />,
+    );
+    const [, unmarked] = sampleBands(plain);
+    const [wanted, faint] = sampleBands(container);
+    expect(faint?.opacity).toBeLessThan(unmarked?.opacity ?? 0);
+    expect(faint?.opacity).toBeGreaterThan(0);
+    expect(wanted?.opacity).toBe(sampleBands(plain)[0]?.opacity);
+    expect(
+      screen.getByRole('group', { name: /^PCR: 4,321, 1,234 \(secondary\) bp/ }),
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-secondary="true"]')).toHaveAttribute(
+      'data-tip',
+      '1,234 bp: predicted secondary product',
+    );
+    // Only the wanted band is a button.
+    const buttons = within(container).getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    const [only] = buttons;
+    if (only === undefined) throw new Error('no button');
+    fireEvent.click(only);
+    expect(picked).toEqual([4321]);
+  });
+
+  it('does not mark a band a wanted product shares with a secondary one', () => {
+    const { container } = render(
+      <Gel
+        lanes={[{ profile: gelProfile([4000, 1234, 1234]), label: 'PCR', secondary: [1234, 777] }]}
+      />,
+    );
+    // Both 1,234 fragments are in the list, so the band is; 4,000 is not.
+    expect(container.querySelectorAll('.gel__band--secondary')).toHaveLength(1);
+    const { container: mixed } = render(
+      <Gel lanes={[{ profile: gelProfile([1234, 1200]), label: 'PCR', secondary: [1200] }]} />,
+    );
+    // 1,234 and 1,200 run as one band, and one of them is wanted.
+    expect(mixed.querySelectorAll('.gel__band:not(.gel__band--ladder)')).toHaveLength(1);
+    expect(mixed.querySelectorAll('.gel__band--secondary')).toHaveLength(0);
   });
 });

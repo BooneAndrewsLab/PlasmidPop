@@ -141,7 +141,22 @@ export interface GelLane {
   readonly onPick?: (band: GelBand) => void;
   /** What clicking a band would do, for its title and its accessible name. */
   readonly pickTitle?: (band: GelBand) => string;
+  /**
+   * Lengths in the profile that are predicted secondary PCR products (#364,
+   * item 160): a band made only of these is drawn fainter and outlined, and
+   * named as such, since it is a product that may come up, not one designed.
+   */
+  readonly secondary?: readonly number[];
 }
+
+/** Whether every fragment of the band is one of the lane's secondary products. */
+function isSecondaryBand(lane: GelLane, band: GelBand): boolean {
+  const { secondary } = lane;
+  return secondary !== undefined && band.fragments.every((f) => secondary.includes(f));
+}
+
+/** How much of its brightness a secondary band keeps. */
+const SECONDARY_DIM = 0.6;
 
 interface Props {
   /**
@@ -213,7 +228,12 @@ export function Gel({ lanes, scale = 1 }: Props) {
         style={{ maxWidth: Math.round(width * SCALE * scale) }}
         role="group"
         aria-label={`${lanes
-          .map((l) => `${l.label}: ${l.profile.bands.map(bandLabel).join(', ')} bp`)
+          .map(
+            (l) =>
+              `${l.label}: ${l.profile.bands
+                .map((b) => `${bandLabel(b)}${isSecondaryBand(l, b) ? ' (secondary)' : ''}`)
+                .join(', ')} bp`,
+          )
           .join('; ')}; beside a ${ladder.name} ladder`}
         preserveAspectRatio="xMidYMid meet"
       >
@@ -258,18 +278,20 @@ export function Gel({ lanes, scale = 1 }: Props) {
                 // ladder; every size is listed under the picture in any case.
                 const named = labelled && row?.shown !== false;
                 const name = `${bandLabel(band)} bp`;
-                const title =
-                  lane.pickTitle?.(band) ??
-                  `${shared ? `${lane.label}: ` : ''}${name}: ${band.fragments.join(' + ')} bp`;
+                const secondary = isSecondaryBand(lane, band);
+                const title = secondary
+                  ? `${shared ? `${lane.label}: ` : ''}${name}: predicted secondary product`
+                  : (lane.pickTitle?.(band) ??
+                    `${shared ? `${lane.label}: ` : ''}${name}: ${band.fragments.join(' + ')} bp`);
                 const body = (
                   <>
                     <rect
-                      className="gel__band"
+                      className={secondary ? 'gel__band gel__band--secondary' : 'gel__band'}
                       x={x}
                       y={y - BAND_H / 2}
                       width={laneW}
                       height={BAND_H}
-                      opacity={intensity[i] ?? 1}
+                      opacity={(intensity[i] ?? 1) * (secondary ? SECONDARY_DIM : 1)}
                     />
                     {/* A label pushed clear of its neighbour is joined back to
                         its own band, or the lane reads as one band short and
@@ -291,9 +313,14 @@ export function Gel({ lanes, scale = 1 }: Props) {
                   </>
                 );
                 const { onPick } = lane;
-                if (onPick === undefined) {
+                // A secondary band is no product to pick: it is named, not clickable.
+                if (onPick === undefined || secondary) {
                   return (
-                    <g key={`${band.length}-${i}`} data-tip={title}>
+                    <g
+                      key={`${band.length}-${i}`}
+                      data-tip={title}
+                      data-secondary={secondary ? 'true' : undefined}
+                    >
                       {body}
                     </g>
                   );

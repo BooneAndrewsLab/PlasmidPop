@@ -166,6 +166,19 @@ describe('the Results page (item 107, stage two)', () => {
     expect(within(first).getByText('not checked')).toBeInTheDocument();
   });
 
+  it('says in the detail pane whether the pair would give a second band on this document (#364)', async () => {
+    await setup();
+    const [first] = bodyRows();
+    if (first === undefined) throw new Error('needs a pair');
+    act(() => {
+      fireEvent.click(first);
+    });
+    const detail = screen.getByRole('complementary', { name: 'Pair 1' });
+    expect(
+      within(detail).getByText('No secondary product predicted on this document.'),
+    ).toBeInTheDocument();
+  });
+
   it('is a list of rows on a phone, the selected one opened out', async () => {
     await setup('phone');
     expect(screen.queryByRole('grid')).toBeNull();

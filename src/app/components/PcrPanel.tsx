@@ -19,6 +19,7 @@ import {
   primerDimers,
   rangeWraps,
   recordPcr,
+  secondaryReach,
 } from '@/core';
 import { type OverlaySpan } from '@/view/overlay';
 
@@ -29,6 +30,8 @@ import { useGelOptions } from '../state/useGel';
 import { useRemembered } from '../state/panelMemory';
 import { useEditorState } from '../state/useEditorStore';
 import { Gel } from './Gel';
+import { SecondaryReport } from './SecondaryReport';
+import { useSecondaryProducts } from './secondaryProducts';
 
 /**
  * PCR: the reaction that makes a part rather than joining parts.
@@ -285,15 +288,36 @@ export function PcrPanel({ doc }: { readonly doc: SeqDocument }) {
   );
   const dimers = useMemo(() => primerDimers(primers), [primers]);
   const products = result?.products ?? NO_PRODUCTS;
+  // The bands partial annealing sites would add (#364, item 160), from the
+  // analysis worker: what pcr's own rule does not prime at. As long as the
+  // longest product listed, since the extension time is set for that one.
+  const secondaryQueries = useMemo(
+    () =>
+      products.length === 0
+        ? []
+        : [
+            {
+              primers,
+              maxProduct: Math.min(
+                POLYMERASE_REACH[polymerase],
+                secondaryReach(Math.max(...products.map((p) => p.length))),
+              ),
+            },
+          ],
+    [primers, products, polymerase],
+  );
+  const secondary = useSecondaryProducts(template, secondaryQueries);
+  const secondaryScan = secondary.scans?.[0];
+  const extra = useMemo(
+    () => (secondaryScan?.products ?? []).filter((p) => !p.standard),
+    [secondaryScan],
+  );
   const gel = useGelOptions();
   const lane = useMemo(
-    () =>
-      gelProfile(
-        products.map((p) => p.length),
-        gel,
-      ),
-    [products, gel],
+    () => gelProfile([...products.map((p) => p.length), ...extra.map((p) => p.length)], gel),
+    [products, extra, gel],
   );
+  const secondaryLengths = useMemo(() => extra.map((p) => p.length), [extra]);
 
   const pointed = shown ?? hovered;
   const spans = useMemo(
@@ -590,6 +614,14 @@ export function PcrPanel({ doc }: { readonly doc: SeqDocument }) {
               amplify, but longer than a polymerase manages.
             </p>
           )}
+          <SecondaryReport
+            answer={secondary}
+            products={extra}
+            hidden={secondaryScan?.hidden ?? 0}
+            seqLength={template.length}
+            variant="panel"
+            sayNone={false}
+          />
           {/* What would come off the machine: one band, or the two you would
               have to tell apart. Clicking one picks that product. */}
           <Gel
@@ -598,6 +630,7 @@ export function PcrPanel({ doc }: { readonly doc: SeqDocument }) {
                 ? {
                     profile: lane,
                     label: 'PCR',
+                    secondary: secondaryLengths,
                     onPick: (band) => {
                       const index = products.findIndex((p) => p.length === band.length);
                       if (index >= 0) show(index);
@@ -605,7 +638,7 @@ export function PcrPanel({ doc }: { readonly doc: SeqDocument }) {
                     pickTitle: (band) =>
                       `Show the ${band.length.toLocaleString()} bp product on the views`,
                   }
-                : { profile: lane, label: 'PCR' },
+                : { profile: lane, label: 'PCR', secondary: secondaryLengths },
             ]}
           />
         </>

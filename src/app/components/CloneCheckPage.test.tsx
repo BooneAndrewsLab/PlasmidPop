@@ -125,6 +125,10 @@ describe('CloneCheckPage with a reaction’s context', () => {
     expect(bands).toHaveTextContent(/Wrong orientation—/);
     expect(within(detail).getByRole('figure')).toHaveTextContent('Empty');
     expect(within(detail).getByRole('figure')).toHaveTextContent('Flipped');
+    // The pair is also checked for second bands from partial sites (#364).
+    expect(
+      within(detail).getByText('No secondary product predicted on this document.'),
+    ).toBeInTheDocument();
     // A flank pair gives a band on the empty vector shorter by the EcoRI
     // piece: the 800 bases and the site's six, less the four the ends share.
     const flank = rows.find((r) => within(r).getAllByRole('cell')[0]?.textContent === 'Flank');
