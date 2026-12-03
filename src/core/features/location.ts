@@ -1,17 +1,29 @@
 import { type Topology, rangePieces } from '../range';
 import { type SegmentJoining, type Strand } from './feature';
+import {
+  type EndSpelling,
+  type LayoutNode,
+  type ListOperator,
+  type LocationLayout,
+  type SegmentLeaf,
+  layoutFits,
+} from './layout';
 import { type Segment, rangeSegment, siteSegment } from './segment';
 
 /**
  * GenBank feature location grammar (DDBJ/ENA/GenBank Feature Table §3.4.3):
  *
- *   location   := complement(location) | join(location, ...) | order(location, ...) | simple
- *   simple     := [<]a..[>]b | a | a^b | a.b
+ *   location   := complement(location) | join(location, ...) | order(location, ...)
+ *               | bond(location, ...) | site(location, ...) | gap(n) | ACC.v:simple | simple
+ *   simple     := [<]end..[>]end | a | a^b | a.b
+ *   end        := n | (a.b) | one-of(a, b, ...)
  *
  * Coordinates in the text are 1-based inclusive; our segments are 0-based
- * half-open. Remote locations (`ACCESSION:1..10`) are rejected, as is the
- * rest of the INSDC syntax we do not model (`bond(...)`, `gap(...)`,
- * uncertain ends, negative coordinates, ...); those are rejected with an
+ * half-open. What the segments cannot hold (a bond/site operator, a remote or
+ * gap piece, parts on both strands, an uncertain end) goes in the location's
+ * `layout` so it is written back as read (item 161). The rest of the INSDC
+ * syntax we do not model (`1..?`, `5..<12`, negative coordinates, a location
+ * with no part on this sequence) is rejected with an
  * `UnsupportedLocationError` that names the syntax (item 155).
  */
 
@@ -34,51 +46,33 @@ export class OriginSpanError extends LocationError {
 }
 
 /** The INSDC location syntaxes we recognise but do not model. */
-export type UnsupportedSyntax =
-  'remote' | 'bond' | 'gap' | 'one-of' | 'uncertain' | 'marker' | 'negative';
+export type UnsupportedSyntax = 'remote' | 'gap' | 'one-of' | 'uncertain' | 'marker' | 'negative';
 
-const UNSUPPORTED: readonly {
-  readonly syntax: UnsupportedSyntax;
-  readonly test: RegExp;
-  readonly description: string;
-}[] = [
-  {
-    syntax: 'remote',
-    test: /(?:^|[(,\s])[A-Za-z][\w.]*:\s*[<>]?\d/,
-    description: 'remote (cross-entry) locations are not supported',
-  },
-  {
-    syntax: 'bond',
-    test: /\b(?:bond|site)\s*\(/,
-    description: 'bond(...) and site(...) locations (protein bonds and sites) are not supported',
-  },
-  {
-    syntax: 'gap',
-    test: /\bgap\s*\(/,
-    description: 'gap(...) locations (a stretch of unknown sequence) are not supported',
-  },
-  {
-    syntax: 'one-of',
-    test: /\bone-of\s*\(/,
-    description:
-      'one-of(...) locations (an end that is one of several positions) are not supported',
-  },
-  {
-    syntax: 'uncertain',
-    test: /\?|\(\s*\d+\s*\.\s*\d+\s*\)/,
-    description: 'locations with an uncertain end, such as (10.20)..30 or 1..?, are not supported',
-  },
-  {
-    syntax: 'marker',
-    test: /\.\.\s*<|\d\s*>/,
-    description:
-      'locations that put "<" or ">" anywhere but before the start and before the end, such as 5..<12, are not supported',
-  },
-  {
-    syntax: 'negative',
-    test: /(?:^|[(,.])\s*-\d/,
-    description: 'locations with negative coordinates are not supported',
-  },
+const DESCRIPTIONS: Readonly<Record<UnsupportedSyntax, string>> = {
+  remote:
+    'locations with only remote (cross-entry) parts, none on this sequence, are not supported',
+  gap: 'gap(...) locations with no part on this sequence are not supported',
+  'one-of':
+    'one-of(...) is supported only as an end of a range, such as one-of(1,5)..20; other one-of(...) locations are not',
+  uncertain:
+    'locations with an unknown end, such as 1..?, or an uncertain position that is not the end of a range, such as (5.10), are not supported',
+  marker:
+    'locations that put "<" or ">" anywhere but before the start and before the end, such as 5..<12, are not supported',
+  negative: 'locations with negative coordinates are not supported',
+};
+
+/**
+ * What a location that failed to parse most likely used, most specific
+ * first. Only failed parses are classified, so a form that parses (an
+ * uncertain end of a range, a remote part beside a local one) never is.
+ */
+const UNSUPPORTED: readonly { readonly syntax: UnsupportedSyntax; readonly test: RegExp }[] = [
+  { syntax: 'negative', test: /(?:^|[(,.])\s*-\d/ },
+  { syntax: 'marker', test: /\.\.\s*<|\d\s*>/ },
+  { syntax: 'uncertain', test: /\?|\(\s*\d+\s*\.\s*\d+\s*\)/ },
+  { syntax: 'one-of', test: /\bone-of\s*\(/ },
+  { syntax: 'gap', test: /\bgap\s*\(/ },
+  { syntax: 'remote', test: /(?:^|[(,\s])[A-Za-z][\w.]*:\s*[<>]?\d/ },
 ];
 
 /** A location in INSDC syntax that the editor recognises but cannot represent. */
@@ -94,24 +88,30 @@ export class UnsupportedLocationError extends LocationError {
   }
 }
 
+function unsupportedError(text: string, syntax: UnsupportedSyntax): UnsupportedLocationError {
+  const description = DESCRIPTIONS[syntax];
+  const shown = text.length > 60 ? `${text.slice(0, 57)}...` : text;
+  return new UnsupportedLocationError(
+    syntax,
+    description,
+    syntax === 'remote'
+      ? `Cannot parse location "${text}": ${description}`
+      : `${description} (location "${shown}")`,
+  );
+}
+
 function classifyFailure(text: string, original: LocationError): LocationError {
   for (const u of UNSUPPORTED) {
-    if (!u.test.test(text)) continue;
-    const shown = text.length > 60 ? `${text.slice(0, 57)}...` : text;
-    return new UnsupportedLocationError(
-      u.syntax,
-      u.description,
-      u.syntax === 'remote'
-        ? `Cannot parse location "${text}": ${u.description}`
-        : `${u.description} (location "${shown}")`,
-    );
+    if (u.test.test(text)) return unsupportedError(text, u.syntax);
   }
   return original;
 }
 
 type LocNode =
   | { readonly kind: 'complement'; readonly inner: LocNode }
-  | { readonly kind: 'join' | 'order'; readonly parts: readonly LocNode[] }
+  | { readonly kind: 'list'; readonly operator: ListOperator; readonly parts: readonly LocNode[] }
+  /** A remote `ACC.v:a..b` or a `gap(n)`: no bases of this sequence. */
+  | { readonly kind: 'verbatim'; readonly what: 'remote' | 'gap'; readonly text: string }
   | SimpleNode;
 
 type SimpleNode =
@@ -123,6 +123,10 @@ type SimpleNode =
       readonly partialEnd: boolean;
       /** `a.b` form: a single base somewhere between a and b. */
       readonly fuzzy: boolean;
+      /** `(a.b)` or `one-of(...)` for the start; `a` is its lowest value. */
+      readonly startSpell?: EndSpelling;
+      /** The same for the end; `b` is its highest value. */
+      readonly endSpell?: EndSpelling;
     }
   | {
       readonly kind: 'point';
@@ -131,6 +135,14 @@ type SimpleNode =
       readonly partialEnd: boolean;
     }
   | { readonly kind: 'site'; readonly a: number; readonly b: number };
+
+/** One end of a range as written: a number, `(a.b)` or `one-of(a,b,...)`. */
+interface Bound {
+  readonly kind: 'plain' | EndSpelling['kind'];
+  readonly values: readonly number[];
+}
+
+const LIST_OPERATORS: readonly ListOperator[] = ['join', 'order', 'bond', 'site'];
 
 class LocationParser {
   private pos = 0;
@@ -171,17 +183,33 @@ class LocationParser {
       this.expect(')');
       return { kind: 'complement', inner };
     }
-    for (const kind of ['join', 'order'] as const) {
-      if (this.tryConsume(`${kind}(`)) {
+    for (const operator of LIST_OPERATORS) {
+      if (this.tryConsume(`${operator}(`)) {
         const parts: LocNode[] = [this.parseNode()];
         while (this.tryConsume(',')) parts.push(this.parseNode());
         this.expect(')');
-        return { kind, parts };
+        return { kind: 'list', operator, parts };
       }
+    }
+    if (this.tryConsume('gap(')) {
+      const m = /^\s*((?:unk)?\d*)\s*\)/.exec(this.text.slice(this.pos));
+      if (m === null) this.fail(`expected a gap length at offset ${this.pos}`);
+      this.pos += m[0].length;
+      return { kind: 'verbatim', what: 'gap', text: `gap(${m[1] ?? ''})` };
     }
     this.skipWs();
     const remote = /^[A-Za-z][\w.]*:/.exec(this.text.slice(this.pos));
-    if (remote !== null) this.fail('remote (cross-entry) locations are not supported');
+    if (remote !== null) {
+      // Another record's bases: read to check the syntax, kept as written.
+      const begin = this.pos;
+      this.pos += remote[0].length;
+      this.parseSimple();
+      return {
+        kind: 'verbatim',
+        what: 'remote',
+        text: this.text.slice(begin, this.pos).replace(/\s+/g, ''),
+      };
+    }
     return this.parseSimple();
   }
 
@@ -193,15 +221,54 @@ class LocationParser {
     return Number.parseInt(m[0], 10);
   }
 
+  private parseBound(): Bound {
+    if (this.tryConsume('one-of(')) {
+      const values = [this.parseNumber()];
+      while (this.tryConsume(',')) values.push(this.parseNumber());
+      this.expect(')');
+      return { kind: 'one-of', values };
+    }
+    if (this.tryConsume('(')) {
+      const a = this.parseNumber();
+      this.expect('.');
+      const b = this.parseNumber();
+      this.expect(')');
+      return { kind: 'between', values: [a, b] };
+    }
+    return { kind: 'plain', values: [this.parseNumber()] };
+  }
+
   private parseSimple(): SimpleNode {
     const partialStart = this.tryConsume('<');
     const leadingGreater = !partialStart && this.tryConsume('>');
-    const a = this.parseNumber();
+    const first: Bound =
+      partialStart || leadingGreater
+        ? { kind: 'plain', values: [this.parseNumber()] }
+        : this.parseBound();
     if (this.tryConsume('..')) {
       const partialEnd = this.tryConsume('>');
-      const b = this.parseNumber();
-      return { kind: 'range', a, b, partialStart, partialEnd, fuzzy: false };
+      const second: Bound = partialEnd
+        ? { kind: 'plain', values: [this.parseNumber()] }
+        : this.parseBound();
+      const a = Math.min(...first.values);
+      const b = Math.max(...second.values);
+      return {
+        kind: 'range',
+        a,
+        b,
+        partialStart,
+        partialEnd,
+        fuzzy: false,
+        ...(first.kind === 'plain'
+          ? {}
+          : { startSpell: { kind: first.kind, offsets: first.values.map((v) => v - a) } }),
+        ...(second.kind === 'plain'
+          ? {}
+          : { endSpell: { kind: second.kind, offsets: second.values.map((v) => b - v) } }),
+      };
     }
+    if (first.kind !== 'plain') this.fail('an uncertain position must be an end of a range');
+    const a = first.values[0] ?? 0;
     if (this.tryConsume('^')) {
       return { kind: 'site', a, b: this.parseNumber() };
     }
@@ -219,6 +286,11 @@ export interface FeatureLocation {
   readonly segments: readonly Segment[];
   /** `'order'` for GenBank's `order(...)`; absent for `join(...)` (#95). */
   readonly joining?: SegmentJoining | undefined;
+  /**
+   * How the location is spelled when the three fields above cannot spell it
+   * (item 161); used for writing only, and only while it fits them.
+   */
+  readonly layout?: LocationLayout | undefined;
 }
 
 /**
@@ -226,7 +298,7 @@ export interface FeatureLocation {
  * one place so a reader of the warnings can tell it from the others (#464).
  */
 export const MIXED_STRAND_WARNING =
-  'mixed-strand location (trans-splicing) is not supported; treated as forward strand';
+  'mixed-strand location (trans-splicing): drawn and translated on the forward strand, saved as read';
 
 export interface ParsedLocation extends FeatureLocation {
   readonly warnings: readonly string[];
@@ -235,41 +307,67 @@ export interface ParsedLocation extends FeatureLocation {
 interface FlatPart {
   readonly node: SimpleNode;
   readonly complemented: boolean;
+  /** The list it is a direct part of, if any. */
+  readonly parent: LocNode | null;
+}
+
+/** What a location holds besides plain parts, which only a layout can keep. */
+interface Extras {
+  verbatim: 'remote' | 'gap' | null;
+  operator: boolean;
+}
+
+function isJoinOrOrder(node: LocNode): boolean {
+  return node.kind === 'list' && (node.operator === 'join' || node.operator === 'order');
 }
 
 /**
  * The parts of a location in the order it lists them. `top` is the list the
  * location is made of (under any outer `complement`), whose operator becomes
- * the feature's `joining`; a list of the other kind nested inside it cannot
- * be kept, since a feature has one operator for all its segments, and is
- * flattened into it with a warning.
+ * the feature's `joining`; a join or order of the other kind nested inside it
+ * cannot be kept in the segments, since a feature has one operator for all of
+ * them, and is flattened into it with a warning.
  */
 function flatten(
   node: LocNode,
   complemented: boolean,
+  parent: LocNode | null,
   top: LocNode,
   out: FlatPart[],
   warnings: string[],
+  extras: Extras,
 ): void {
   switch (node.kind) {
     case 'complement':
-      flatten(node.inner, !complemented, top, out, warnings);
+      flatten(node.inner, !complemented, null, top, out, warnings, extras);
       return;
-    case 'order':
-    case 'join':
-      if (node !== top && top.kind !== node.kind)
+    case 'list':
+      if (node.operator === 'bond' || node.operator === 'site') extras.operator = true;
+      else if (
+        node !== top &&
+        top.kind === 'list' &&
+        isJoinOrOrder(top) &&
+        top.operator !== node.operator
+      )
         warnings.push(
-          top.kind === 'order'
+          top.operator === 'order'
             ? 'join(...) inside order(...) flattened into the order'
             : 'order(...) inside join(...) treated as join(...)',
         );
-      for (const part of node.parts) flatten(part, complemented, top, out, warnings);
+      for (const part of node.parts) flatten(part, complemented, node, top, out, warnings, extras);
+      return;
+    case 'verbatim':
+      if (extras.verbatim !== 'remote') extras.verbatim = node.what;
       return;
     case 'range':
     case 'point':
     case 'site':
-      out.push({ node, complemented });
+      out.push({ node, complemented, parent });
   }
+}
+
+function isSpelled(node: SimpleNode): boolean {
+  return node.kind === 'range' && (node.startSpell !== undefined || node.endSpell !== undefined);
 }
 
 function simpleToSegment(
@@ -323,10 +421,18 @@ function simpleToSegment(
 /**
  * Joins consecutive `x..L, 1..y` pieces of a circular sequence into one
  * origin-spanning segment, which is how NCBI writes such features.
+ * `mayMerge(k)` says whether piece `k` may be merged into the one before it.
+ * Returns the segments and, for each piece, the index of the segment it went
+ * into.
  */
-function mergeOriginSpanning(segments: readonly Segment[], seqLength: number): Segment[] {
+function mergeOriginSpanning(
+  segments: readonly Segment[],
+  seqLength: number,
+  mayMerge: (k: number) => boolean,
+): { segments: Segment[]; into: number[] } {
   const out: Segment[] = [];
-  for (const seg of segments) {
+  const into: number[] = [];
+  segments.forEach((seg, k) => {
     const prev = out[out.length - 1];
     if (
       prev?.kind === 'range' &&
@@ -334,7 +440,8 @@ function mergeOriginSpanning(segments: readonly Segment[], seqLength: number): S
       prev.end === seqLength &&
       seg.start === 0 &&
       seg.end <= seqLength &&
-      prev.end - prev.start + seg.end <= seqLength
+      prev.end - prev.start + seg.end <= seqLength &&
+      mayMerge(k)
     ) {
       out[out.length - 1] = rangeSegment(prev.start, seqLength + seg.end, {
         partialStart: prev.partialStart,
@@ -343,8 +450,41 @@ function mergeOriginSpanning(segments: readonly Segment[], seqLength: number): S
     } else {
       out.push(seg);
     }
+    into.push(out.length - 1);
+  });
+  return { segments: out, into };
+}
+
+/**
+ * The layout tree of `node`, its plain parts numbered in the order `flatten`
+ * lists them (`next` counts them). `leafFor` gives the leaf of a part, or
+ * null for one merged into the part before it, which is left out of its list.
+ */
+function layoutNode(
+  node: LocNode,
+  next: { n: number },
+  leafFor: (raw: number) => SegmentLeaf | null,
+): LayoutNode | null {
+  switch (node.kind) {
+    case 'complement': {
+      const inner = layoutNode(node.inner, next, leafFor);
+      return inner === null ? null : { kind: 'complement', inner };
+    }
+    case 'list': {
+      const parts: LayoutNode[] = [];
+      for (const part of node.parts) {
+        const laid = layoutNode(part, next, leafFor);
+        if (laid !== null) parts.push(laid);
+      }
+      return { kind: 'list', operator: node.operator, parts };
+    }
+    case 'verbatim':
+      return { kind: 'verbatim', text: node.text };
+    case 'range':
+    case 'point':
+    case 'site':
+      return leafFor(next.n++);
   }
-  return out;
 }
 
 export function parseLocation(text: string, seqLength: number, topology: Topology): ParsedLocation {
@@ -356,19 +496,22 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
   }
   const warnings: string[] = [];
   const parts: FlatPart[] = [];
+  const extras: Extras = { verbatim: null, operator: false };
   let strand: Strand = 'forward';
   let reverseOrder = false;
+  let mixed = false;
 
   const top = root.kind === 'complement' ? root.inner : root;
   if (root.kind === 'complement') {
     // complement(join(a..b, c..d)): parts are listed in forward order.
     strand = 'reverse';
-    flatten(root.inner, false, top, parts, warnings);
+    flatten(root.inner, false, null, top, parts, warnings, extras);
     if (parts.some((p) => p.complemented)) {
       warnings.push('nested complement() inside complement(); inner strands ignored');
+      mixed = true;
     }
   } else {
-    flatten(root, false, top, parts, warnings);
+    flatten(root, false, null, top, parts, warnings, extras);
     const complemented = parts.filter((p) => p.complemented).length;
     if (complemented === parts.length && parts.length > 0) {
       // join(complement(c..d), complement(a..b)): listed in transcript order,
@@ -377,15 +520,69 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
       reverseOrder = true;
     } else if (complemented > 0) {
       warnings.push(MIXED_STRAND_WARNING);
+      mixed = true;
     }
   }
+  if (parts.length === 0) {
+    // Only remote or gap pieces: nothing on this sequence to hold.
+    throw unsupportedError(text, extras.verbatim ?? 'remote');
+  }
 
+  const laidOut =
+    extras.verbatim !== null || extras.operator || mixed || parts.some((p) => isSpelled(p.node));
+  const n = parts.length;
   const ordered = reverseOrder ? [...parts].reverse() : parts;
   const raw = ordered.map((p) => simpleToSegment(p.node, seqLength, topology, warnings));
-  const segments = topology === 'circular' ? mergeOriginSpanning(raw, seqLength) : raw;
-  return top.kind === 'order'
-    ? { strand, segments, joining: 'order', warnings }
-    : { strand, segments, warnings };
+  // With a layout, only two plain parts of one join or order merge, so the
+  // merged segment is written back as the same two pieces in the same list.
+  const mayMerge = (k: number): boolean => {
+    if (!laidOut) return true;
+    const a = ordered[k - 1];
+    const b = ordered[k];
+    return (
+      a !== undefined &&
+      b !== undefined &&
+      a.parent !== null &&
+      a.parent === b.parent &&
+      isJoinOrOrder(a.parent) &&
+      a.complemented === b.complemented &&
+      !isSpelled(a.node) &&
+      !isSpelled(b.node)
+    );
+  };
+  const merged =
+    topology === 'circular'
+      ? mergeOriginSpanning(raw, seqLength, mayMerge)
+      : { segments: raw, into: raw.map((_, k) => k) };
+  const segments = merged.segments;
+  const joining: SegmentJoining | undefined =
+    (top.kind === 'list' && top.operator === 'order') || extras.operator ? 'order' : undefined;
+  const location = joining === undefined ? { strand, segments } : { strand, segments, joining };
+  if (!laidOut) return { ...location, warnings };
+
+  const leafFor = (r: number): SegmentLeaf | null => {
+    const k = reverseOrder ? n - 1 - r : r;
+    const index = merged.into[k] ?? 0;
+    if (k > 0 && merged.into[k - 1] === index) return null;
+    const seg = segments[index];
+    const node = parts[r]?.node;
+    if (seg === undefined || node?.kind !== 'range' || seg.kind !== 'range' || !isSpelled(node)) {
+      return { kind: 'segment', index, segment: seg?.kind ?? 'range' };
+    }
+    return {
+      kind: 'segment',
+      index,
+      segment: 'range',
+      ...(node.startSpell === undefined ? {} : { start: node.startSpell }),
+      ...(node.endSpell === undefined ? {} : { end: node.endSpell }),
+      length: seg.end - seg.start,
+    };
+  };
+  const tree = layoutNode(root, { n: 0 }, leafFor);
+  if (tree === null) return { ...location, warnings };
+  const layout: LocationLayout =
+    joining === undefined ? { strand, root: tree } : { strand, joining, root: tree };
+  return { ...location, layout, warnings };
 }
 
 // ------------------------------------------------------------------ writing
@@ -427,19 +624,99 @@ function formatSegment(seg: Segment, seqLength: number, topology: Topology): str
   );
 }
 
+/** 1-based position `x` brought into `1..seqLength`, for an end spelled across the origin. */
+function wrapPosition(x: number, seqLength: number): number {
+  return seqLength > 0 ? ((((x - 1) % seqLength) + seqLength) % seqLength) + 1 : x;
+}
+
+function spell(spelling: EndSpelling, values: readonly number[]): string {
+  return spelling.kind === 'between' ? `(${values.join('.')})` : `one-of(${values.join(',')})`;
+}
+
+/**
+ * A segment leaf's pieces: the segment as `formatSegment` writes it, with an
+ * end spelled as read while the segment still has the length it was read
+ * with and no `<`/`>` at that end.
+ */
+function formatLeaf(
+  leaf: SegmentLeaf,
+  seg: Segment,
+  seqLength: number,
+  topology: Topology,
+): string[] {
+  const plain = formatSegment(seg, seqLength, topology);
+  if (seg.kind !== 'range' || leaf.length !== seg.end - seg.start) return plain;
+  const start = seg.partialStart ? undefined : leaf.start;
+  const end = seg.partialEnd ? undefined : leaf.end;
+  if (start === undefined && end === undefined) return plain;
+  const pieces = rangePieces(seg, seqLength);
+  return pieces.map((piece, i) => {
+    const first = i === 0;
+    const last = i === pieces.length - 1;
+    const from =
+      first && start !== undefined
+        ? spell(
+            start,
+            start.offsets.map((o) => wrapPosition(seg.start + 1 + o, seqLength)),
+          )
+        : null;
+    const to =
+      last && end !== undefined
+        ? spell(
+            end,
+            end.offsets.map((o) => wrapPosition(seg.end - o, seqLength)),
+          )
+        : null;
+    if (from === null && to === null) return plain[i] ?? '';
+    const a = from ?? `${first && seg.partialStart ? '<' : ''}${piece.start + 1}`;
+    const b = to ?? `${last && seg.partialEnd ? '>' : ''}${piece.end}`;
+    return `${a}..${b}`;
+  });
+}
+
+/** A layout node's items: one, or a leaf's two pieces when its segment wraps the origin. */
+function formatNode(
+  node: LayoutNode,
+  segments: readonly Segment[],
+  seqLength: number,
+  topology: Topology,
+): string[] {
+  switch (node.kind) {
+    case 'segment': {
+      const seg = segments[node.index];
+      return seg === undefined ? [] : formatLeaf(node, seg, seqLength, topology);
+    }
+    case 'verbatim':
+      return [node.text];
+    case 'complement': {
+      const inner = formatNode(node.inner, segments, seqLength, topology);
+      return [`complement(${inner.length === 1 ? (inner[0] ?? '') : `join(${inner.join(',')})`})`];
+    }
+    case 'list': {
+      const items = node.parts.flatMap((p) => formatNode(p, segments, seqLength, topology));
+      return [`${node.operator}(${items.join(',')})`];
+    }
+  }
+}
+
 /**
  * Location string for a feature, using `join(...)` for multi-part and
  * origin-spanning locations, or `order(...)` for a feature whose `joining`
  * says so. An origin-spanning segment of an `order` is written as its two
- * pieces in the list, which `parseLocation` merges back into one.
+ * pieces in the list, which `parseLocation` merges back into one. A feature
+ * with a layout that fits it is written as the layout spells it (item 161).
  */
 export function formatLocation(
   feature: FeatureLocation,
   seqLength: number,
   topology: Topology,
 ): string {
-  const pieces = feature.segments.flatMap((seg) => formatSegment(seg, seqLength, topology));
   const operator = feature.joining === 'order' ? 'order' : 'join';
+  if (feature.layout !== undefined && layoutFits(feature.layout, feature)) {
+    const items = formatNode(feature.layout.root, feature.segments, seqLength, topology);
+    return items.length === 1 ? (items[0] ?? '') : `${operator}(${items.join(',')})`;
+  }
+  const pieces = feature.segments.flatMap((seg) => formatSegment(seg, seqLength, topology));
   const body = pieces.length === 1 ? (pieces[0] ?? '') : `${operator}(${pieces.join(',')})`;
   return feature.strand === 'reverse' ? `complement(${body})` : body;
 }

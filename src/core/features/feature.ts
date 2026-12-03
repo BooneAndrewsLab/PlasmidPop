@@ -1,5 +1,6 @@
 import { newId } from '../ids';
 import { type Range } from '../range';
+import { type LocationLayout } from './layout';
 import { type Segment, segmentLength } from './segment';
 
 export type Strand = 'forward' | 'reverse';
@@ -41,6 +42,16 @@ export interface Feature {
    * GenPept I/O reads it; every edit carries it with the feature (#95).
    */
   readonly joining?: SegmentJoining | undefined;
+  /**
+   * How the location is spelled when `strand`, `segments` and `joining`
+   * cannot spell it: a `bond(...)`, a remote or `gap(...)` piece, parts on
+   * both strands, an uncertain end (item 161). Its leaves point at the
+   * segments, so edits that move them move the text; it is written only
+   * while `layoutFits` says it still describes the feature. GenBank I/O,
+   * stored history and the clipboard carry it; a piece of the feature
+   * (`origin`) does not.
+   */
+  readonly layout?: LocationLayout | undefined;
   readonly qualifiers: readonly Qualifier[];
   /**
    * The feature this one is a piece of, when a cut or a region left only
@@ -95,6 +106,7 @@ export interface FeatureInit {
   readonly strand?: Strand;
   readonly segments: readonly Segment[];
   readonly joining?: SegmentJoining | undefined;
+  readonly layout?: LocationLayout | undefined;
   readonly qualifiers?: readonly Qualifier[];
 }
 
@@ -113,6 +125,7 @@ export function createFeature(init: FeatureInit): Feature {
     strand: init.strand ?? 'forward',
     segments: init.segments,
     ...(init.joining === 'order' ? { joining: 'order' } : {}),
+    ...(init.layout === undefined ? {} : { layout: init.layout }),
     qualifiers: init.qualifiers ?? [],
   };
 }
