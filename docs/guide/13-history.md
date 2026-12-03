@@ -33,13 +33,22 @@ Under the tree, **Protocol…** builds a page for the bench from it: see
 
 At the top, **this document** means the document is still the molecule that
 was made; **edited since** means its bases have changed since. The list
-below says how.
+below says how, step by step, and **What changed** beside it shows it at
+once: the molecule as it was made against the document now, in the review
+[Compare with now](#comparing-a-state-with-now) gives. The molecule as made
+is looked for in this document's own history by its checksum: among the
+named states first, then where the list starts and the steps after it. It
+is usually the row the list starts from. When the history no longer holds
+it — its row went past the 200 changes without a
+[name](#a-named-state-is-a-version), or the document was read back from a
+file after it was edited — the tree says so and compares nothing.
 
 The section only appears for a document made in PlasmidPop, read from a file
 that carries the `PlasmidPop-made-from:` block, or opened from a
 [SnapGene `.dna` file](02-files.md#formats) that carries SnapGene's own
 history. SnapGene's tree reads the same way, with two differences: it keeps
-no checksums, so every molecule in it says **not in this browser**, and what
+no checksums, so every molecule under the document says **not in this
+browser** and the document is never called edited since, and what
 it did that PlasmidPop does not — `flip`, `newFileFromSelection`,
 `changeMethylation` — is shown under SnapGene's own word for it. Everything can also be
 used with the keyboard: `Tab` reaches the section and each **Open**, and

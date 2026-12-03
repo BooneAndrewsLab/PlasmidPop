@@ -196,6 +196,55 @@ describe('Made from, in the History tab (#67)', () => {
     expect(within(tree).getByText('edited since')).toBeTruthy();
   });
 
+  it('shows what changed since it was made, from the state its history still holds (item 162)', () => {
+    act(() => {
+      editorStore.openDocument(product(vector, insert));
+      editorStore.apply({ type: 'insert', position: 10, text: 'AAA' });
+    });
+    const now = editorStore.getState().history?.present;
+    render(<HistoryPanel />);
+    const tree = openTree();
+    fireEvent.click(within(tree).getByRole('button', { name: 'What changed' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toBe(
+      'Changed since it was made',
+    );
+    expect(dialog.textContent).toContain('where the list starts');
+    expect(dialog.querySelector('.save-review__summary')?.textContent).toBe('+3 bp');
+    // Looking moves nothing.
+    expect(editorStore.getState().history?.present).toBe(now);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says so when the history no longer holds the molecule as made, and guesses nothing', () => {
+    // Opened already edited, as a file read back would be: no state of it is as made.
+    act(() => {
+      editorStore.openDocument(product(vector, insert).insert(10, 'AAA'));
+    });
+    render(<HistoryPanel />);
+    const tree = openTree();
+    expect(within(tree).queryByRole('status')).toBeNull();
+    fireEvent.click(within(tree).getByRole('button', { name: 'What changed' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(tree).getByRole('status').textContent).toContain(
+      'no longer in this document’s history',
+    );
+  });
+
+  it('does not call a tree without checksums edited, and offers no comparison', () => {
+    const made = product(vector, insert);
+    const lineage = made.metadata.lineage;
+    if (lineage === null) throw new Error('no lineage');
+    act(() => {
+      editorStore.openDocument(made.setMetadata({ lineage: { ...lineage, checksum: null } }));
+    });
+    render(<HistoryPanel />);
+    const tree = openTree();
+    expect(within(tree).getByText('this document')).toBeTruthy();
+    expect(within(tree).queryByRole('button', { name: 'What changed' })).toBeNull();
+  });
+
   it('shows the lineage an opened fragment carries', () => {
     const [backbone] = pieces(vector);
     if (backbone === undefined) throw new Error('no backbone');

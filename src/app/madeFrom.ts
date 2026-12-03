@@ -1,4 +1,10 @@
-import { type LineageNode, type SeqDocument, lineageChecksum, lineageChecksums } from '@/core';
+import {
+  type History,
+  type LineageNode,
+  type SeqDocument,
+  lineageChecksum,
+  lineageChecksums,
+} from '@/core';
 
 /**
  * Where the browser holds a molecule a lineage names (#67): an open tab, or
@@ -68,4 +74,60 @@ export function shortChecksum(checksum: string): string {
   return eq < 0
     ? checksum.slice(0, 6)
     : `${checksum.slice(0, eq)} ${checksum.slice(eq + 1, eq + 7)}`;
+}
+
+/** Most bases hashed looking through a history's unnamed steps for one molecule. */
+export const AS_MADE_SEARCH_BASES = 4_000_000;
+
+/** A state of a history found to be a molecule looked for, and what the list calls it. */
+export interface FoundState {
+  readonly state: SeqDocument;
+  readonly title: string;
+}
+
+/**
+ * The state of `history` that is the molecule `made` names — the product as
+ * it was made, for a document that reads "edited since" (item 162) — or null
+ * when the history does not hold it any more.
+ *
+ * Named states are looked at first, those kept outside the steps and those
+ * on them, then the start and the steps from the oldest: a product opens as
+ * made, so it is usually the start, or the first step for a mutagenesis.
+ * Only a state of the molecule's length and topology can be it, so only
+ * those are hashed, and the unnamed ones only until `budget` bases have
+ * been: a megabase document checks its named states and a few steps rather
+ * than two hundred. The answer does not depend on what was cached before.
+ */
+export function findAsMade(
+  history: History<SeqDocument>,
+  made: LineageNode,
+  budget: number = AS_MADE_SEARCH_BASES,
+): FoundState | null {
+  const wanted = made.checksum;
+  if (wanted === null) return null;
+  const fits = (doc: SeqDocument): boolean =>
+    doc.length === made.length && doc.topology === made.topology;
+  const is = (doc: SeqDocument): boolean => fits(doc) && cachedChecksum(doc) === wanted;
+  for (const k of history.kept) if (is(k.state)) return { state: k.state, title: `“${k.name}”` };
+  const steps = history.steps;
+  for (const step of steps) {
+    if (step.name !== undefined && is(step.state)) {
+      return { state: step.state, title: `“${step.name}”` };
+    }
+  }
+  let left = budget;
+  const start = history.stateAt(0);
+  const unnamed: FoundState[] = [
+    ...(start === undefined ? [] : [{ state: start, title: 'where the list starts' }]),
+    ...steps
+      .filter((step) => step.name === undefined)
+      .map((step) => ({ state: step.state, title: `step ${step.position.toLocaleString()}` })),
+  ];
+  for (const candidate of unnamed) {
+    if (!fits(candidate.state)) continue;
+    if (left < candidate.state.length) return null;
+    left -= candidate.state.length;
+    if (cachedChecksum(candidate.state) === wanted) return candidate;
+  }
+  return null;
 }

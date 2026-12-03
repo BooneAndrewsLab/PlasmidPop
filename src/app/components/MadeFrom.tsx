@@ -11,8 +11,10 @@ import {
 import { analytics } from '../analytics';
 import {
   type HeldVersion,
+  type FoundState,
   ancestorChecksums,
   cachedChecksum,
+  findAsMade,
   heldInTabs,
   mergeHeld,
   shortChecksum,
@@ -21,6 +23,7 @@ import { editorStore } from '../state/editorStore';
 import { useRemembered } from '../state/panelMemory';
 import { persistence } from '../state/persistence';
 import { useEditorState } from '../state/useEditorStore';
+import { HistoryStepDialog } from './HistoryStepDialog';
 import { ProtocolDialog } from './ProtocolDialog';
 
 /** The oligos a step used, to show under it: PCR's two by name, a mutagenesis's two. */
@@ -30,6 +33,17 @@ function primersOf(step: LineageStep): readonly { name: string; sequence: string
     return step.primers.map((sequence, i) => ({ name: i === 0 ? 'Forward' : 'Reverse', sequence }));
   }
   return [];
+}
+
+/** The document the tree belongs to, as its root row shows it. */
+interface RootState {
+  readonly name: string;
+  /** Whether its bases have changed since it was made. */
+  readonly edited: boolean;
+  /** Looks for the molecule as made in the history and reviews it against now. */
+  readonly onWhatChanged: () => void;
+  /** True once that search has found nothing. */
+  readonly missing: boolean;
 }
 
 function open(held: HeldVersion): void {
@@ -46,7 +60,7 @@ function NodeRow({
   readonly node: LineageNode;
   readonly held: ReadonlyMap<string, HeldVersion>;
   /** The document the tree belongs to, and whether it has been edited since it was made. */
-  readonly root: { readonly name: string; readonly edited: boolean } | null;
+  readonly root: RootState | null;
 }) {
   const step = node.step;
   const where = node.checksum === null ? undefined : held.get(node.checksum);
@@ -60,12 +74,22 @@ function NodeRow({
         {root !== null ? (
           <span className="made-from__where">
             {root.edited ? (
-              <span
-                className="made-from__edited"
-                data-tip="Its bases have changed since it was made; the History list says how"
-              >
-                edited since
-              </span>
+              <>
+                <span
+                  className="made-from__edited"
+                  data-tip="Its bases have changed since it was made; the History list says how"
+                >
+                  edited since
+                </span>{' '}
+                <button
+                  type="button"
+                  className="button button--quiet button--small made-from__open"
+                  data-tip="Show what has changed since it was made: the molecule as made against the document now"
+                  onClick={root.onWhatChanged}
+                >
+                  What changed
+                </button>
+              </>
             ) : (
               'this document'
             )}
@@ -95,6 +119,12 @@ function NodeRow({
           </span>
         )}
       </div>
+      {root?.edited === true && root.missing && (
+        <div className="made-from__step" role="status">
+          The molecule as it was made is no longer in this document’s history, so there is nothing
+          to compare with.
+        </div>
+      )}
       {step !== null && <div className="made-from__step">{describeLineageStep(step)}</div>}
       <div className="made-from__meta">
         {node.length.toLocaleString()} bp, {node.topology}
@@ -122,7 +152,7 @@ function Branch({
 }: {
   readonly node: LineageNode;
   readonly held: ReadonlyMap<string, HeldVersion>;
-  readonly root: { readonly name: string; readonly edited: boolean } | null;
+  readonly root: RootState | null;
 }) {
   const parents = node.step?.parents ?? [];
   return (
@@ -190,11 +220,25 @@ function MadeFromTree({
   readonly doc: SeqDocument;
   readonly lineage: LineageNode;
 }) {
-  const { documentId } = useEditorState();
+  const { documentId, history } = useEditorState();
   const [shown, setShown] = useRemembered('history.madeFrom', documentId, false);
   const held = useHeld(lineage, documentId, shown);
-  const edited = lineage.checksum !== cachedChecksum(doc);
+  // A root with no checksum cannot say (SnapGene keeps none, #85), as
+  // `editedSinceMade` has it: it is not "edited since" from the moment it opens.
+  const edited = lineage.checksum !== null && lineage.checksum !== cachedChecksum(doc);
   const [protocol, setProtocol] = useState(false);
+  // What a search for the molecule as made gave, for the document it was made on.
+  const [made, setMade] = useState<{
+    readonly doc: SeqDocument;
+    readonly found: FoundState | null;
+  } | null>(null);
+  const asMade = made?.doc === doc ? made : null;
+  const foundMade = asMade?.found ?? null;
+  const whatChanged = (): void => {
+    const found = history === null ? null : findAsMade(history, lineage);
+    analytics.track('history', 'made-from-changed', found === null ? 'missing' : 'found');
+    setMade({ doc, found });
+  };
   return (
     <details
       className="made-from"
@@ -211,7 +255,16 @@ function MadeFromTree({
         <span className="made-from__summary-note">{describeLineage(lineage)}</span>
       </summary>
       <ul className="made-from__tree" aria-label="Made from">
-        <Branch node={lineage} held={held} root={{ name: doc.name, edited }} />
+        <Branch
+          node={lineage}
+          held={held}
+          root={{
+            name: doc.name,
+            edited,
+            onWhatChanged: whatChanged,
+            missing: asMade !== null && foundMade === null,
+          }}
+        />
       </ul>
       <p className="made-from__protocol">
         <button
@@ -225,6 +278,18 @@ function MadeFromTree({
           Protocol…
         </button>
       </p>
+      {foundMade !== null && (
+        <HistoryStepDialog
+          mode="made"
+          before={foundMade.state}
+          after={doc}
+          title={foundMade.title}
+          label={describeLineage(lineage)}
+          onClose={() => {
+            setMade(null);
+          }}
+        />
+      )}
       {protocol && (
         <ProtocolDialog
           doc={doc}
