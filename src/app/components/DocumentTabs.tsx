@@ -171,12 +171,12 @@ function closeTabs(ids: readonly string[]): void {
   else editorStore.closeDocuments(ids);
 }
 
-const ITEMS: readonly (readonly [TabCloseAction, string, string])[] = [
-  ['tab', 'Close tab', 'Close this tab'],
-  ['others', 'Close other tabs', 'Close every tab but this one'],
-  ['right', 'Close tabs to the right', 'Close the tabs after this one'],
-  ['all', 'Close all tabs', 'Close every document tab'],
-  ['unkept', 'Close unkept tabs', 'Close the tabs of unkept documents (they stay stored)'],
+const ITEMS: readonly (readonly [TabCloseAction, string])[] = [
+  ['tab', 'Close tab'],
+  ['others', 'Close other tabs'],
+  ['right', 'Close tabs to the right'],
+  ['all', 'Close all tabs'],
+  ['unkept', 'Close unkept tabs'],
 ];
 
 /** Whether an action has anything to close from this tab. */
@@ -195,13 +195,12 @@ function CloseItems({
 }) {
   return (
     <>
-      {ITEMS.map(([action, label, tip]) => (
+      {ITEMS.map(([action, label]) => (
         <button
           key={action}
           type="button"
           role="menuitem"
           className="menu__item"
-          data-tip={tip}
           disabled={!available(action, infos, target)}
           onClick={() => {
             onChoose(action);
