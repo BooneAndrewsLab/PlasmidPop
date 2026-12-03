@@ -134,6 +134,49 @@ A named row also ends a run of typing: if you name the row you are typing
 in and carry on typing, the new bases go into a row of their own, so the
 state you named stays as you named it.
 
+## A named state is a version
+
+Naming a state is how you keep a version of the document: _v2, after fixing
+the RBS_. The state under a name never changes, and the name is kept through
+everything that thins the list:
+
+- past the 200 changes the list holds, and
+- when you undo past it and make a new change, which drops the undone rows
+
+it moves to **Named states no longer in the list** instead of going. It is
+stored with the history (see [After a reload](#after-a-reload)). It goes
+only when you clear its name or **Forget** it, or when the document is
+removed from this browser.
+
+A named row shows the short form of its
+[checksum](03-viewing.md#the-checksum) after what the step did, the whole of it
+when you hover: the name is what you called the version, the checksum is
+which molecule it is.
+
+Versions are not written into the files you download or into share links:
+a file is one molecule, and a name is a note to yourself. A
+[backup](02-files.md#backing-up-and-restoring-everything) carries them, with the rest of the history.
+
+## Comparing a state with now
+
+**⋯ ▸ Compare with now** shows what has changed since that state: the state
+against the document as it is now, in the same review as
+[What a step changed](#what-a-step-changed), which shows one step. It works
+for any row and for a named state below the list; the current row has
+nothing to compare with. To see the same changes marked in the sequence
+view and the map instead, use
+[Mark changes since this](#marking-changes-since-a-state).
+
+## Opening a state as a document
+
+**⋯ ▸ Open as new document** opens that state in a tab of its own, and
+leaves this document where it is. Use it to look at an old version beside
+the present, to download it, or to use it as a part on the Cloning tab.
+The new document is named after this one and the state — _pUC19-GFP (v2)_,
+_pUC19-GFP (step 12)_ — and starts a history of its own. It is an
+[unkept document](02-files.md#unkept-documents) until you edit, rename,
+download or keep it, since this document's history still holds it.
+
 ## What a step changed
 
 **⋯ ▸ What changed** shows what that one step did: the document just before

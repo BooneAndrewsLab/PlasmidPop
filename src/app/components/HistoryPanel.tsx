@@ -14,6 +14,7 @@ import {
 import { editorStore } from '../state/editorStore';
 import { useEditorState } from '../state/useEditorStore';
 import { HistoryStepDialog } from './HistoryStepDialog';
+import { cachedChecksum, shortChecksum } from '../madeFrom';
 import { MadeFrom } from './MadeFrom';
 import { InlineRename } from './InlineRename';
 import { useMenu } from './useMenu';
@@ -33,6 +34,23 @@ interface StepReview {
   readonly after: SeqDocument;
   readonly title: string;
   readonly label: string;
+  /** One step's change, or a state against the document now (item 162). */
+  readonly mode: 'step' | 'now';
+}
+
+/**
+ * A named state's checksum in its short form, the whole of it on hover: which
+ * molecule the name is for, as the Made from tree and the status bar say it
+ * (item 162). Nothing for an empty document, which has none.
+ */
+function VersionChecksum({ state }: { readonly state: SeqDocument }) {
+  const checksum = cachedChecksum(state);
+  if (checksum === null) return null;
+  return (
+    <span className="history-panel__checksum" data-tip={checksum}>
+      {shortChecksum(checksum)}
+    </span>
+  );
 }
 
 /** A row's actions, behind a "⋯" button so the list stays one click per row. */
@@ -46,6 +64,8 @@ function RowMenu({
   onWhatChanged,
   onMarkSince,
   onBringBack,
+  onCompareNow,
+  onOpen,
 }: {
   readonly label: string;
   readonly named: boolean;
@@ -57,6 +77,10 @@ function RowMenu({
   readonly onWhatChanged: (() => void) | null;
   readonly onMarkSince: () => void;
   readonly onBringBack?: () => void;
+  /** Reviews this state against the document now; null on the current state. */
+  readonly onCompareNow: (() => void) | null;
+  /** Opens this state as a document of its own. */
+  readonly onOpen: () => void;
 }) {
   const { open, toggle, close, ref } = useMenu();
   const item = (text: string, title: string, run: (() => void) | null) => (
@@ -80,7 +104,7 @@ function RowMenu({
         type="button"
         className="history-panel__more"
         aria-label={`Actions for ${label}`}
-        data-tip="Name this state, see what the step changed, or mark changes since it"
+        data-tip="Name this state, see what changed, mark changes since it, or open it as a document"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
@@ -109,9 +133,19 @@ function RowMenu({
               onWhatChanged,
             )}
           {item(
+            'Compare with now',
+            'Show what has changed since this state: this state against the document now',
+            onCompareNow,
+          )}
+          {item(
             'Mark changes since this',
             'Mark in the views everything that has changed since this state; Alt+N goes through them',
             onMarkSince,
+          )}
+          {item(
+            'Open as new document',
+            'Open this state in a tab of its own, leaving this document where it is',
+            onOpen,
           )}
         </div>
       )}
@@ -171,7 +205,23 @@ export function HistoryPanel() {
         after: row.state,
         title: row.name === undefined ? step : `“${row.name}”, ${step},`,
         label: row.label,
+        mode: 'step',
       });
+    };
+  };
+
+  /** The review of a state against the document now; null for the state it is in. */
+  const compareNow = (
+    state: SeqDocument,
+    name: string | undefined,
+    title: string,
+    label: string,
+  ): (() => void) | null => {
+    const now = history?.present;
+    if (now === undefined || now === state) return null;
+    return () => {
+      analytics.track('history', 'compare-now', name === undefined ? 'step' : 'named');
+      setReview({ before: state, after: now, title, label, mode: 'now' });
     };
   };
 
@@ -233,6 +283,12 @@ export function HistoryPanel() {
               setNaming(on ? String(row.position) : null);
             }}
             onWhatChanged={whatChanged(row)}
+            onCompareNow={compareNow(
+              row.state,
+              row.name,
+              row.name === undefined ? stateTitle(row) : `“${row.name}”`,
+              row.label,
+            )}
           />
         ))}
       </ol>
@@ -253,6 +309,7 @@ export function HistoryPanel() {
                 onNaming={(on) => {
                   setNaming(on ? `kept:${k.index}` : null);
                 }}
+                onCompareNow={compareNow(k.state, k.name, `“${k.name}”`, k.label)}
               />
             ))}
           </ol>
@@ -264,6 +321,7 @@ export function HistoryPanel() {
           after={review.after}
           title={review.title}
           label={review.label}
+          mode={review.mode}
           onClose={closeReview}
         />
       )}
@@ -277,12 +335,14 @@ function HistoryItem({
   naming,
   onNaming,
   onWhatChanged,
+  onCompareNow,
 }: {
   readonly row: HistoryRow;
   readonly currentRef: Ref<HTMLButtonElement> | undefined;
   readonly naming: boolean;
   readonly onNaming: (on: boolean) => void;
   readonly onWhatChanged: (() => void) | null;
+  readonly onCompareNow: (() => void) | null;
 }) {
   const step = row.position === 0 ? row.label : `step ${row.position.toLocaleString()}`;
   return (
@@ -325,6 +385,7 @@ function HistoryItem({
           <span className="history-panel__effect">
             {row.effect}
             {row.saved && <span className="history-panel__saved">on disk</span>}
+            {row.name !== undefined && <VersionChecksum state={row.state} />}
           </span>
         </button>
       )}
@@ -343,6 +404,14 @@ function HistoryItem({
         onMarkSince={() => {
           editorStore.markChangesSince(row.state, stateTitle(row));
         }}
+        onCompareNow={onCompareNow}
+        onOpen={() => {
+          editorStore.openHistoryState(
+            row.state,
+            row.name ?? (row.position === 0 ? 'start' : step),
+            row.name !== undefined,
+          );
+        }}
       />
     </li>
   );
@@ -352,10 +421,12 @@ function KeptItem({
   row,
   naming,
   onNaming,
+  onCompareNow,
 }: {
   readonly row: KeptRow;
   readonly naming: boolean;
   readonly onNaming: (on: boolean) => void;
+  readonly onCompareNow: (() => void) | null;
 }) {
   return (
     <li className="history-panel__row">
@@ -391,7 +462,10 @@ function KeptItem({
           <span className="history-panel__name">{row.name}</span>
           <span className="history-panel__label">{row.label}</span>
           <span className="history-panel__time">{stepTime(row.at)}</span>
-          <span className="history-panel__effect">{row.effect}</span>
+          <span className="history-panel__effect">
+            {row.effect}
+            <VersionChecksum state={row.state} />
+          </span>
         </button>
       )}
       <RowMenu
@@ -411,6 +485,10 @@ function KeptItem({
         }}
         onBringBack={() => {
           editorStore.bringBackKeptState(row.index);
+        }}
+        onCompareNow={onCompareNow}
+        onOpen={() => {
+          editorStore.openHistoryState(row.state, row.name, true);
         }}
       />
     </li>

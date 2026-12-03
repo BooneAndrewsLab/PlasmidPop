@@ -280,3 +280,105 @@ describe('HistoryPanel: named states the limit dropped (#4)', () => {
     expect(screen.queryByRole('list', { name: 'Named states kept' })).toBeNull();
   });
 });
+
+describe('HistoryPanel: a state as a version (item 162)', () => {
+  afterEach(() => {
+    act(() => {
+      editorStore.closeAllDocuments();
+    });
+  });
+
+  it('reviews a state against the document now, and not the state it is in', () => {
+    setup();
+    act(() => {
+      editorStore.nameHistoryState(1, 'With Ts');
+    });
+    const before = history();
+    render(<HistoryPanel />);
+    pick('step 1', 'Compare with now');
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toBe(
+      'Changed since “With Ts”',
+    );
+    // Step 1 to now: a feature added and three bases deleted.
+    expect(dialog.querySelector('.save-review__summary')?.textContent).toContain('−3 bp');
+    expect(dialog.textContent).toContain('+ new 101..120');
+    expect(history()).toBe(before);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+    pick('New document', 'Compare with now');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      'Changed since the new document',
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    // The current state has nothing to compare with.
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for step 3' }));
+    const item = within(screen.getByRole('menu')).getByRole('menuitem', {
+      name: 'Compare with now',
+    });
+    expect((item as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('opens a state as a document of its own, leaving this one where it is', () => {
+    setup();
+    act(() => {
+      editorStore.nameHistoryState(1, 'With Ts');
+    });
+    const source = editorStore.getState().documentId;
+    const present = history().present;
+    render(<HistoryPanel />);
+    pick('step 1', 'Open as new document');
+    const opened = editorStore.getState();
+    expect(opened.documentId).not.toBe(source);
+    expect(editorStore.document?.name).toBe('pHist (With Ts)');
+    expect(editorStore.document?.length).toBe(plasmid.length + 5);
+    // Its own history, no file, and unkept until something is done with it.
+    expect(opened.history?.size).toBe(0);
+    expect(opened.fileName).toBeNull();
+    expect(editorStore.documentState()?.scratch).toBe(true);
+    // The source has not moved.
+    expect(editorStore.documentState(source ?? '')?.history.present).toBe(present);
+
+    act(() => {
+      editorStore.activateDocument(source);
+    });
+    pick('step 2', 'Open as new document');
+    expect(editorStore.document?.name).toBe('pHist (step 2)');
+    act(() => {
+      editorStore.activateDocument(source);
+    });
+    pick('New document', 'Open as new document');
+    expect(editorStore.document?.name).toBe('pHist (start)');
+    expect(editorStore.document?.length).toBe(plasmid.length);
+  });
+
+  it('shows which molecule a named state is, and only for a named one', () => {
+    setup();
+    const { container } = render(<HistoryPanel />);
+    expect(container.querySelector('.history-panel__checksum')).toBeNull();
+    act(() => {
+      editorStore.nameHistoryState(1, 'With Ts');
+    });
+    const shown = container.querySelectorAll('.history-panel__checksum');
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.textContent).toMatch(/^cdseguid \S{6}$/);
+    expect(shown[0]?.getAttribute('data-tip')).toMatch(/^cdseguid=\S{27}$/);
+  });
+
+  it('keeps a named state that was undone and typed over, with the same actions', () => {
+    setup();
+    act(() => {
+      editorStore.nameHistoryState(3, 'Trimmed');
+      editorStore.jumpHistory(1);
+      editorStore.apply({ type: 'insert', position: 0, text: 'G' });
+    });
+    expect(history().size).toBe(2);
+    render(<HistoryPanel />);
+    const kept = screen.getByRole('list', { name: 'Named states kept' });
+    expect(within(kept).getByText('Trimmed')).toBeTruthy();
+    pick('“Trimmed”', 'Open as new document');
+    expect(editorStore.document?.name).toBe('pHist (Trimmed)');
+    expect(editorStore.document?.length).toBe(plasmid.length + 2);
+  });
+});

@@ -2207,6 +2207,21 @@ export class EditorStore {
   }
 
   /**
+   * Opens a state of a history — a step, the start, or a named state kept
+   * outside the steps — as a document of its own (item 162), so a version
+   * can be looked at beside the present or used as a part without moving
+   * the document it belongs to. Named after the document and `label` (the
+   * state's name, or its step). It has no file and a history of its own,
+   * and is unkept (item 110): the history it came from still holds it.
+   */
+  openHistoryState(state: SeqDocument, label: string, named: boolean): string {
+    analytics.track('history', 'open-state', named ? 'named' : 'step');
+    return this.openDocument(state.rename(`${state.name} (${label})`), null, [], {
+      scratch: true,
+    });
+  }
+
+  /**
    * Makes a state of the history — one of its steps, or a named state kept
    * outside them — what the edit marks measure from, through the same
    * baseline Compare with… uses (#37): the views, Next and Previous change

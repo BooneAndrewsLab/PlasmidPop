@@ -4106,6 +4106,16 @@ button {
   white-space: nowrap;
 }
 
+/* Which molecule a named state is (item 162): quiet, after what the step did. */
+.history-panel__checksum {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.history-panel__checksum::before {
+  content: '· ';
+}
+
 /* A row is the step's button with its "⋯" menu beside it (#4). */
 .history-panel__row {
   display: flex;

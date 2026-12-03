@@ -190,7 +190,13 @@ export const EVENTS = {
    * the edit marks' baseline, `bring-back` made a named state the limit had
    * dropped the present again (#4). `made-from` is the Made from tree
    * opened (once per visit), `made-from-open` one of its molecules opened,
-   * named by where it was held (`tab` or `stored`), never which (#67).
+   * named by where it was held (`tab`, `stored`, or `version` for a named
+   * state of another document's history), never which (#67). `open-state`
+   * is a state opened as a document of its own and `compare-now` one
+   * reviewed against the present, each named `named` or `step` by whether
+   * the state had a name, never the name; `made-from-changed` is the review
+   * of a product against itself as made, named `found` or `missing` by
+   * whether its history still held that state (item 162).
    */
   history: [
     'jump',
@@ -201,6 +207,9 @@ export const EVENTS = {
     'bring-back',
     'made-from',
     'made-from-open',
+    'open-state',
+    'compare-now',
+    'made-from-changed',
   ],
   enzymes: ['show', 'import', 'import-clear', 'custom-add', 'custom-remove'],
   /**
@@ -349,6 +358,8 @@ export const EVENTS = {
     'standard-remove',
     /** A bench protocol was downloaded, named by format (`html` or `md`) (#215); never a name. */
     'protocol',
+    /** A route protocol, the Made from tree in stages, was downloaded, named by format (item 162). */
+    'route-protocol',
   ],
   /**
    * Verify clones (#218): `run` is a plate checked, named by how many

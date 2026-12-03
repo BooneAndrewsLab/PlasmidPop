@@ -14,6 +14,12 @@ interface Props {
   readonly title: string;
   /** What the step was, as the History list labels it. */
   readonly label: string;
+  /**
+   * What the pair is: one `step` (before it against after it), a state
+   * against the document `now`, or the molecule as `made` against the
+   * document now (item 162). `title` then names the state.
+   */
+  readonly mode?: 'step' | 'now' | 'made';
   readonly onClose: () => void;
 }
 
@@ -23,7 +29,7 @@ interface Props {
  * of documents, through the same `DiffReview`. Nothing is changed and nothing
  * is jumped to; Close or Escape puts it away.
  */
-export function HistoryStepDialog({ before, after, title, label, onClose }: Props) {
+export function HistoryStepDialog({ before, after, title, label, mode = 'step', onClose }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -51,18 +57,39 @@ export function HistoryStepDialog({ before, after, title, label, onClose }: Prop
         aria-describedby="history-step-body"
       >
         <h2 id="history-step-title" className="dialog__title">
-          What {title} changed
+          {mode === 'step'
+            ? `What ${title} changed`
+            : mode === 'now'
+              ? `Changed since ${title}`
+              : 'Changed since it was made'}
         </h2>
         <p id="history-step-body" className="dialog__body">
-          <strong>{label}</strong>: the document just before this step compared with just after it,
-          in the coordinates of after. Nothing is changed or undone by looking.
+          {mode === 'step' ? (
+            <>
+              <strong>{label}</strong>: the document just before this step compared with just after
+              it, in the coordinates of after.
+            </>
+          ) : mode === 'now' ? (
+            <>
+              <strong>{label}</strong>: the document as it was in that state compared with the
+              document now, in the coordinates of now.
+            </>
+          ) : (
+            <>
+              <strong>{label}</strong>: the molecule as it was made, found in this document’s
+              history ({title}), compared with the document now, in the coordinates of now.
+            </>
+          )}{' '}
+          Nothing is changed or undone by looking.
         </p>
         <div className="save-review">
           {changes === null ? (
             <p className="save-review__empty">
               Nothing that the review shows: the same {after.length.toLocaleString()} bp, the same
-              features and the same name. The step changed something else about the document, such
-              as its description or its ends.
+              features and the same name.{' '}
+              {mode === 'step'
+                ? 'The step changed something else about the document, such as its description or its ends.'
+                : 'If the two differ, it is in something else about the document, such as its description or its ends.'}
             </p>
           ) : (
             <DiffReview doc={after} baseline={before} diff={changes} />
