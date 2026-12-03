@@ -18,6 +18,7 @@ import { useEditorState } from '../state/useEditorStore';
 import { type Choice, SegmentedChoices } from './SegmentedChoices';
 import { useAltKey, useBindingLabel } from './useAltKey';
 import { useMenu } from './useMenu';
+import { ToolbarContent } from './ToolbarIcon';
 
 const SIZE_LABELS: Readonly<Record<FontSize, string>> = {
   11: 'Small',
@@ -466,9 +467,9 @@ export function FormatMenu({
         aria-expanded={open}
         onClick={toggle}
       >
-        Format
+        <ToolbarContent icon="format">Format</ToolbarContent>
         {notes.map((note) => (
-          <span key={note} className="menu__group-note">
+          <span key={note} className="menu__group-note toolbar__label">
             {' '}
             · {note}
           </span>

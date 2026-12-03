@@ -12,6 +12,7 @@ import { goToChange, useEditDiff, useIdentityChange } from '../state/editDiff';
 import { useEditorState } from '../state/useEditorStore';
 import { useBindingLabel } from './useAltKey';
 import { useMenu } from './useMenu';
+import { ToolbarContent } from './ToolbarIcon';
 
 /**
  * The baselines that can be picked directly; "marked" is set by the action
@@ -74,11 +75,12 @@ export function EditsMenu() {
         type="button"
         className="button"
         data-tip={`${status}. Click to choose what changes are measured from; ${editsKey} turns the marks off and on.`}
+        aria-label="Edits"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
       >
-        Edits
+        <ToolbarContent icon="edits">Edits</ToolbarContent>
         {on && summary !== '' && (
           <span className="edits__dot" data-tip={summary}>
             {' '}

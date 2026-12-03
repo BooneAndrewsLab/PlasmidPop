@@ -15,6 +15,7 @@ import { FileMenu } from './FileMenu';
 import { FormatMenu } from './FormatMenu';
 import { useAltKey, useBindingLabel } from './useAltKey';
 import { HistoryMenu } from './HistoryMenu';
+import { ToolbarContent } from './ToolbarIcon';
 import { InlineRename } from './InlineRename';
 import { Logo } from './Logo';
 import { renameNote, topologyNote } from '../editsView';
@@ -267,37 +268,40 @@ export function Toolbar({ doc }: Props) {
                   type="button"
                   className={segmentedClass(showComplement)}
                   aria-pressed={showComplement}
+                  aria-label="Complement"
                   data-tip="Show the complement strand (Alt+C)"
                   onClick={() => {
                     analytics.trackOnce('view', 'toggle', 'complement');
                     editorStore.setShowComplement(!showComplement);
                   }}
                 >
-                  Complement
+                  <ToolbarContent icon="complement">Complement</ToolbarContent>
                 </button>
                 <button
                   type="button"
                   className={segmentedClass(showTranslations)}
                   aria-pressed={showTranslations}
+                  aria-label="Translations"
                   data-tip="Show amino acids under CDS features (Alt+T)"
                   onClick={() => {
                     analytics.trackOnce('view', 'toggle', 'translations');
                     editorStore.setShowTranslations(!showTranslations);
                   }}
                 >
-                  Translations
+                  <ToolbarContent icon="translations">Translations</ToolbarContent>
                 </button>
                 <button
                   type="button"
                   className={segmentedClass(showCutSites)}
                   aria-pressed={showCutSites}
+                  aria-label="Cut sites"
                   data-tip="Show cut sites of the enzymes ticked in the Enzymes tab; hiding them keeps the ticks (Alt+R)"
                   onClick={() => {
                     analytics.trackOnce('view', 'toggle', 'cut-sites');
                     editorStore.setShowCutSites(!showCutSites);
                   }}
                 >
-                  Cut sites
+                  <ToolbarContent icon="cutSites">Cut sites</ToolbarContent>
                 </button>
               </div>
             )}

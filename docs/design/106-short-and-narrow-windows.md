@@ -66,3 +66,15 @@ layout, with no new setting.
      emulate; at that height the row is about 48 px plus padding. Also seen
      in the same session, unchanged here: at 1280 x 800 the `?` still drops
      to a row of its own (point 2's open question).
+
+7. **Icons up to 1100 px (#489).** At about 1000 px the toolbar still
+   wrapped and the `?` sat alone on a second row. File, Format, Edits and
+   the three toggles (where they are in the toolbar) render both a drawing
+   (`.toolbar__icon`) and their words (`.toolbar__label`) through
+   `ToolbarContent`; one media query, 601 to 1100 px, shows the drawings and
+   hides the words. No layout JS: the words stay as each button's
+   `aria-label` (and tooltip), so nothing is unlabelled. The View
+   switcher keeps its words. jsdom does not apply CSS, so the test checks
+   only that each button has a name and both parts; the 1100 px limit was
+   not measured in a browser (the renderer froze in that session), so
+   adjust it if the `?` still wraps.

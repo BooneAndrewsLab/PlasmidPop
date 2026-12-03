@@ -189,6 +189,24 @@ describe('the toolbar on a short window (#296)', () => {
   });
 });
 
+describe('the toolbar buttons that become icons on a narrow window (#489)', () => {
+  // The words are hidden by CSS from 1100 px down, which jsdom does not apply;
+  // what is checked is that each button has its drawing and a name of its own.
+  it('names each one and carries a drawing beside its words', () => {
+    act(() => {
+      editorStore.closeAllDocuments();
+      editorStore.openDocument(PLASMID, 'pTest.gb');
+    });
+    const { container } = render(<Bar />);
+    for (const name of ['File', 'Format', 'Edits', 'Complement', 'Translations', 'Cut sites']) {
+      const button = screen.getByRole('button', { name });
+      expect(button.querySelector('svg.toolbar__icon')).not.toBeNull();
+      expect(button.querySelector('.toolbar__label')?.textContent).toBe(name);
+    }
+    expect(container.querySelectorAll('.toolbar__icon')).toHaveLength(6);
+  });
+});
+
 describe('the toolbar on a wide window', () => {
   it('has the three toggles as its own buttons and not in Format', () => {
     act(() => {

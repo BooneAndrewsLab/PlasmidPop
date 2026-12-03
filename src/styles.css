@@ -5065,6 +5065,33 @@ button {
   }
 }
 
+/* The toolbar's drawings stand in for the words of File, Format, Edits and
+   the three toggles where the row no longer holds them all (#489). Up to
+   1100 px the words go and the drawings show; the words stay as each
+   button's aria-label and tooltip. From 601 px: the phone's own rules
+   (File only) are untouched. */
+.toolbar__icon {
+  display: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -3px;
+}
+
+@media (min-width: 601px) and (max-width: 1100px) {
+  .toolbar__icon {
+    display: inline-block;
+  }
+
+  .toolbar__label {
+    display: none;
+  }
+}
+
 /* Where the primary pointer is a finger, what it lands on is bigger. */
 @media (pointer: coarse) {
   .button,

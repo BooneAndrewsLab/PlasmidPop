@@ -16,6 +16,7 @@ import { useEditorState } from '../state/useEditorStore';
 import { useBindingLabel } from './useAltKey';
 import { ExportFigureDialog } from './ExportFigureDialog';
 import { useMenu } from './useMenu';
+import { ToolbarContent } from './ToolbarIcon';
 
 interface Props {
   readonly doc: SeqDocument;
@@ -133,11 +134,12 @@ export function FileMenu({ doc, onOpenFile, onCompare }: Props) {
         type="button"
         className="button"
         aria-label="File"
+        data-tip="File: open, save, export and share"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
       >
-        File <span className="button__caret">▾</span>
+        <ToolbarContent icon="file">File</ToolbarContent> <span className="button__caret">▾</span>
       </button>
       {open && (
         <div className="menu__list menu__list--start" role="menu" aria-label="File">

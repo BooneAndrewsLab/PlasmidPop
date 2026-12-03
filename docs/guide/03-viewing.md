@@ -44,6 +44,9 @@ below, so it is never squeezed to a sliver.
   **Show**, and `Alt+C`, `Alt+T` and `Alt+R` work as before. On the short
   window the rest of the toolbar is drawn tighter, with the size and shape
   under the name, so it keeps to one row and leaves the height to the views.
+- On a window up to 1100 px wide the **File**, **Format** and **Edits**
+  buttons and the three toggles show a small drawing instead of their
+  words, so the `?` stays on the first row. Hover a button to see its name.
 - **Format ▸ Reset the layout** puts the map, the sequence and the sidebar
   back to the sizes they started at, and opens the sidebar if it is closed.
 
