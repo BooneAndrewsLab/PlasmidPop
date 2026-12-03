@@ -1,7 +1,7 @@
-# 161. Location layouts: bond, remote, gap, trans-splicing and uncertain or unknown positions kept as read
+# 161. Location layouts: bond, remote, gap, trans-splicing, uncertain or unknown positions, old `<`/`>` forms and negative coordinates kept as read
 
-Issue #466 (follow-up to #463, note 155), and the lossless half of #464
-(note 158). A feature's model is flat: `strand`, `segments` and `joining`
+Issue #466 (follow-up to #463, note 155), the lossless half of #464
+(note 158), and its follow-ups #475, #478, #476 and #477. A feature's model is flat: `strand`, `segments` and `joining`
 (`order` or join). Every location syntax that does not fit that triple was
 either skipped at open (bond/site, gap, remote, one-of, uncertain ends) or
 read and written back as something else (trans-splicing, written as a
@@ -41,9 +41,15 @@ type LayoutNode =
     }
   | { kind: 'complement'; inner: LayoutNode }
   | { kind: 'list'; operator: 'join' | 'order' | 'bond' | 'site'; parts }
-  | { kind: 'verbatim'; text }; // remote ACC:a..b, gap(n): not on this sequence
+  | { kind: 'verbatim'; text } // remote ACC:a..b, gap(n): not on this sequence
+  | { kind: 'off-record'; side: 'before' | 'after'; near; far }; // -27..-26 (#477)
 type PositionSpelling = { kind: 'between'; offsets } | { kind: 'one-of'; offsets };
-type EndSpelling = PositionSpelling | { kind: 'unknown'; offsets: [] }; // ? (#475)
+type EndSpelling =
+  | PositionSpelling
+  | { kind: 'unknown'; offsets: [] } // ? (#475)
+  | { kind: 'marker'; mark: '<' | '>'; trailing; offsets: [] } // 5..<12, 5>..12 (#476)
+  | { kind: 'negative'; offsets: [] | [n] } // -4..7 on a circle (#477)
+  | { kind: 'off-record'; offsets: [n] }; // -41..73 on a line (#477)
 interface LocationLayout {
   strand;
   joining?;
@@ -56,8 +62,9 @@ writing: drawing, selection, translation, digests and the editor read them as
 before. The layout is only _how the location is spelled_.
 
 A layout is attached only when the plain formatter cannot spell the location:
-a bond/site operator, a remote or gap piece, mixed strands, a spelled end, or
-(#478) a join nested in an order or the reverse. Every location that parsed
+a bond/site operator, a remote or gap piece, mixed strands, a spelled end,
+(#478) a join nested in an order or the reverse, (#476) a `<` or `>` in an
+old place, or (#477) a zero or negative coordinate. Every location that parsed
 before parses to exactly the same `strand`, `segments` and `joining`, so
 nothing about existing documents, tests or stored history changes.
 
@@ -76,7 +83,8 @@ When it does not fit, the location is written from the segments as today: the
 model's own text, never stale text. Within a fitting layout, a leaf's spelled
 end (`(10.20)`, `one-of(1,5)`) is used only while that segment has the length
 it was read with, does not wrap the origin, and has no `<`/`>` at that end;
-otherwise that end is written plainly. So an edit inside the uncertainty
+otherwise that end is written plainly (`usable` in `location.ts` holds the
+rule for each kind of spelling, the #476 and #477 ones included). So an edit inside the uncertainty
 window, or a trim, cannot leave a window that no longer means anything. The
 same guard serves an unknown end and a position spelled as a whole (below).
 
@@ -125,11 +133,17 @@ sequence are the exception to all of this; see below.)
 | unknown end `1..?`, `?..5`, `(5.10)..?` (#475)                            | kept, written as read, with a warning that only the known end is drawn                                                  | the known end: one base for a number, its range for `(5.10)`                           |
 | a whole position `(5.10)`, `one-of(5,10)` (#475)                          | kept, written as read, with a warning that the whole range is drawn                                                     | the range it lies in (`5..10`)                                                         |
 | `?..?`, `?`, `one-of(1..5,7..9)`                                          | skipped: no known position, or not a position                                                                           |                                                                                        |
-| `..<`, `>..`, trailing `>`                                                | skipped, as before: meaning not settled (#476)                                                                          |                                                                                        |
-| negative coordinates                                                      | skipped, as before (#477)                                                                                               |                                                                                        |
+| trailing `5..12>`, `5<..12`, `5>`, `5<` (#476)                            | kept, written as read                                                                                                   | `5..>12`, `<5..12`, `>5`, `<5`: the same partial marks                                 |
+| `5..<12`, `>5..12`, `5>..12`, `5..12<` (#476)                             | kept, written as read, with a warning that the end lies inside the range                                                | the written bounds (`5..12`), no partial mark at that end                              |
+| `<`/`>` beside a fuzzy `a.b`, a site, `(a.b)`, or twice on one number     | skipped, named                                                                                                          |                                                                                        |
+| negative coordinates on a linear sequence, `-41..73`, `-41..7373` (#477)  | kept, written as read, with a warning that only the part on the sequence is drawn                                       | the part on the record, partial at each edge the feature runs off                      |
+| a range wholly off a linear record inside such a location, `-27..-26`     | kept, written as read (an `off-record` node)                                                                            | none, like a remote piece                                                              |
+| negative coordinates on a circular sequence, `-4..7`, `-9..-3` (#477)     | kept, written as read, with a warning                                                                                   | the position plus the length: `-4..7` is `join(96..100,1..7)` on 100                   |
+| a location wholly off the record, a negative point, `5..-3`               | skipped, named                                                                                                          |                                                                                        |
 | `join(...)` inside `order(...)` and the reverse (#478)                    | kept, written as read, with a warning; flattened as before only where pieces of different lists merge across the origin | as before: one operator, the outer one                                                 |
 
-Deferred syntaxes are filed as issues #476 and #477.
+The old marker forms and negative coordinates were deferred to #476 and #477
+and are decided below.
 
 ## Features with no part on this sequence (#478)
 
@@ -235,10 +249,150 @@ The length guard means any edit that makes the segment longer or shorter
 writes the location plainly, and deleting the one known base of `1..?`
 removes the feature like any other.
 
+## `<` and `>` in the old places (#476)
+
+The feature table definition puts `<` only before a start and `>` only
+before an end, both meaning "the feature goes on beyond this base". Files
+have them elsewhere: BioPerl's `NC_001284.gbk` (a RefSeq record) has
+`complement(join(79740..<80132,81113..81297))` and
+`complement(200001..<287916)`, and its `testfuzzy.genbank` has `5>..12`,
+`5..<12`, `5..12>` and `<5..12>`.
+
+**The meaning settled on** is the one the two readers that accept these forms
+already share. Biopython reads `<n` as "before n" and `>n` as "after n" at
+either end of a range (`BeforePosition`, `AfterPosition`); BioPerl's
+`Bio::Location::Fuzzy` does the same and also reads the mark after the
+number, `5>` as AFTER and `12<` as BEFORE. So:
+
+- **A mark after its number means what it means before it.** `5..12>` is
+  `5..>12` and `5<..12` is `<5..12`: the standard partial ends, spelled the
+  old way. The segment gets the partial mark it would have had, and the leaf
+  holds `{ kind: 'marker', trailing: true }` at that end, written while the
+  segment still has the mark there (no length guard: it says nothing about
+  the range). A point `5>` is `>5`, as it always parsed. No warning: nothing
+  is interpreted that the standard form does not already say.
+- **`>` at a start and `<` at an end say that end lies inside the written
+  range**: `5..<12` ends somewhere before 12, `>5..12` and `5>..12` start
+  somewhere after 5. The segment is the written bounds, as for `(a.b)` ends,
+  and has **no partial mark** there. `partialEnd` means "continues beyond the
+  record's stated end" and feeds translation and export; this says the
+  opposite. The leaf holds the marker and is written while the segment has
+  its read length and no partial mark at that end.
+
+The second reading is the literal one, and it is not certain that the file
+meant it: on a `complement(...)` a writer may have put `<` at the high end
+meaning "5' partial". Both readings draw the same bases; they differ only in
+the partial mark. Not setting it interprets the least, the text is written
+back unchanged either way, and the feature opens with a warning that says how
+it is drawn (`INWARD_MARK_WARNING`, a kept-as-read warning).
+
+`>5..12` parsed before, its `>` silently dropped. It gives the same segments
+now, plus the layout. As for nested operators, where the old parse merged it
+with a neighbour across the origin (`join(>95..100,1..3)`), a layout could
+not write that back as listed, so there is none and the mark is dropped, as
+it was.
+
+Reverse complement turns "before" into "after" and swaps the ends
+(`5..<12` on 400 bases becomes `complement(>389..396)`); twice gives the tree
+back.
+
+Still skipped, by name: a mark beside a fuzzy `a.b` (`5.12>`, `5>.12>`), a
+site, an uncertain end (`<(5.10)..20`) or twice on one number (`<5>..12`).
+None has a reading two tools agree on.
+
+## Negative coordinates (#477)
+
+Both real files are **linear**: BioPerl's `dmel_2Lchunk.gb`
+(`LOCUS 2L:14000-19000`, 5,001 bases, with `complement(-4163..7373)` and a
+CDS `complement(join(-2781..-2655,...,-316..875,934..1712,5886..5945))`) and
+Biopython's `negative_location.gb` (`complement(-2..492)`). They are chunks
+cut from a longer sequence and numbered from the chunk's first base, so a
+coordinate is ordinary arithmetic: 0 is the base before base 1, -1 the one
+before that, and in the Drosophila chunk 7373 and `5886..5945` lie past the
+last base the same way.
+
+**On a linear sequence** such a coordinate is a base of the same molecule
+that this record does not hold:
+
+- A range across an edge (`-41..73`) is the part on the record, with the
+  partial mark at that edge. That is what INSDC's `<1..73` says ("starts
+  before the first sequenced base"), so translation and export treat it as
+  they should. The leaf's end is `{ kind: 'off-record', offsets: [n] }`: how
+  many bases past the edge the feature runs. It is written while the
+  sequence is linear and the segment still reaches that edge with its mark,
+  whatever its length; a position past the end is the length plus `n`, so it
+  follows the length.
+- A range wholly off the record (`-2781..-2655`, or `5886..5945` on 5,001
+  bases) is an `off-record` node of the tree: `side`, and `near`/`far` counted
+  outward from that edge. Like a remote piece it has no segment.
+- **Past the last base only beside a negative coordinate.** `5..101` on 100
+  bases was "outside the sequence" and still is: alone it is far more often
+  a truncated sequence or the wrong record than chunk numbering. The minus
+  sign is the mark of that numbering, and only in a location that has one are
+  a zero and a position past the end read as coordinates. `0..5` alone stays
+  the error it was.
+- A location with every piece off the record (`-50..-10`) is still skipped,
+  by name. It could be an `UnplacedFeature`, but those are defined as not
+  moving with this sequence, and this would have to. No real file has one.
+
+Why edge-anchored offsets are never stale: an edit inside the record changes
+nothing off it. Bases inserted at position 0 are inside the record, between
+the old base 1 and whatever lay before it, so a piece 2,781 bases before the
+record still is. What does change is whether a _segment_ still runs off the
+edge: after such an insertion the segment starts at base 3, its `off-record`
+start no longer holds and it is written `<3..75`.
+
+Two things could make such text wrong, and both are closed:
+
+- **Text we could not read back.** A zero or a position past the end is read
+  only beside a negative number, and an edit or a turn can remove the only
+  one (the start that ran off the record no longer does; turned over,
+  `-41..73` runs off the end instead). `formatLayout` therefore writes the
+  layout once with everything it can spell and, if no negative coordinate
+  came out, again without any of it: such ends from the segments, and no
+  layout at all if a whole piece is off the record. Turned back, the layout
+  is still on the feature and `-41..73` returns.
+- **Another sequence.** The offsets are measured from this record's ends. A
+  feature that leaves it whole (`extractRange`, `shiftFeature` for a paste or
+  a cloning product, the `whole` kept in a piece's origin) passes through
+  `leavingRecord`, which drops a layout with anything off the record. On a
+  circular sequence (`setTopology`) the layout stays on the feature but
+  `formatLayout` does not use a piece that needs an edge, nor `usable` an end.
+
+`isApproximate` is true for these layouts, so a located qualifier
+(`/transl_except=(pos:-2..1,...)`) with one is left as written, as it was
+when it did not parse.
+
+**On a circular sequence** nothing is off the record, so the same arithmetic
+goes back across the origin: position `p <= 0` is base `p + length`. `-4..7`
+on 100 bases is the segment `join(96..100,1..7)` makes, exactly. The leaf's
+start is `{ kind: 'negative' }`, written as the segment's start less the
+length while the segment still crosses the origin, has its read length and
+no partial mark there. So it follows a set origin (`-2..9` after moving the
+origin two bases) and is written with ordinary numbers once the feature is
+clear of the origin or the sequence is opened into a line (where the wrapped
+segment is split in two and the layout no longer fits). `-9..-3`, both ends
+negative, is a range that stops before the origin; its end holds how far
+before, and it is written so only while the segment is still there, so a
+feature moved elsewhere does not keep numbers other programs cannot read.
+More than once round (`-150..7` on 100) and an end past the last base are
+skipped, by name. Reverse complement keeps a negative start where it is (the
+turned segment still crosses the origin); a both-negative range lands just
+after the origin and is written plainly.
+
+Both open with a kept-as-read warning (`OFF_RECORD_WARNING`,
+`NEGATIVE_WARNING`). A negative point (`-5`), site or fuzzy range, and a
+negative end after a positive start (`5..-3`), are skipped, by name.
+
+Possible follow-up, not filed: reading a position past the last base on a
+linear sequence without a negative coordinate beside it. It would make the
+grammar symmetric and the formatter's second pass unnecessary, at the cost of
+keeping features that today are reported as outside the sequence.
+
 ## Save notice (note 158)
 
 Everything kept by a layout is written exactly, so none of it appears in the
 "can't be written exactly as read" notice: trans-splicing, remote and gap
 pieces, features with no part on this sequence, unknown ends, uncertain
-positions and nested operators. A feature still skipped at open (`?..?`,
-`5..<12`, negative coordinates) does.
+positions, nested operators, old marker forms and coordinates off the
+record. A feature still skipped at open (`?..?`, `5.12>`, `-50..-10`) does.

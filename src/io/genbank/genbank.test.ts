@@ -532,7 +532,7 @@ describe('GenBank parser edge cases', () => {
       'LOCUS       X 20 bp DNA linear',
       [
         '     misc_feature    ?..?',
-        '     misc_feature    complement(-4..7)',
+        '     misc_feature    complement(-9..-4)',
         '     misc_feature    1..3',
         '',
       ].join('\n'),
@@ -541,13 +541,18 @@ describe('GenBank parser edge cases', () => {
     expect(result.documents[0]?.features.size).toBe(1);
     expect(result.warnings.map((w) => w.message)).toEqual([
       expect.stringMatching(/^Skipped misc_feature feature: an unknown position \(\?\)/),
-      expect.stringMatching(/^Skipped misc_feature feature: locations with negative coordinates/),
+      expect.stringMatching(
+        /^Skipped misc_feature feature: a negative coordinate is supported only/,
+      ),
     ]);
     expect(result.warnings.map((w) => w.line)).toEqual([3, 4]);
   });
 
   it('summarises many features skipped for the same syntax', () => {
-    const skipped = Array.from({ length: 8 }, (_, i) => `     misc_feature    -${i + 1}..3`);
+    const skipped = Array.from(
+      { length: 8 },
+      (_, i) => `     misc_feature    -${i + 5}..-${i + 1}`,
+    );
     const text = record(
       'LOCUS       X 20 bp DNA linear',
       [...skipped, '     misc_feature    1..3', ''].join('\n'),
@@ -556,7 +561,7 @@ describe('GenBank parser edge cases', () => {
     expect(result.documents[0]?.features.size).toBe(1);
     const messages = result.warnings.map((w) => w.message);
     expect(messages).toHaveLength(6);
-    expect(messages[5]).toMatch(/^3 more features skipped \(8 in all\): locations with negative/);
+    expect(messages[5]).toMatch(/^3 more features skipped \(8 in all\): a negative coordinate/);
     expect(result.warnings[5]?.line).toBe(8);
   });
 

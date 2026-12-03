@@ -1,6 +1,9 @@
 import { createFeature } from './feature';
 import {
+  INWARD_MARK_WARNING,
   LocationError,
+  NEGATIVE_WARNING,
+  OFF_RECORD_WARNING,
   UNCERTAIN_POSITION_WARNING,
   UNKNOWN_END_WARNING,
   UnsupportedLocationError,
@@ -260,10 +263,17 @@ describe('formatLocation', () => {
     ['?5..9', 'uncertain', /unknown position/],
     ['(5.10)^11', 'uncertain', /unknown position/],
     ['one-of(1..5,7..9)', 'one-of', /one-of\(\.\.\.\) of ranges/],
-    ['complement(join(79..<80,81..90))', 'marker', /"<" or ">"/],
-    ['5>..12', 'marker', /"<" or ">"/],
-    ['complement(-41..73)', 'negative', /negative coordinates/],
-    ['complement(join(-27..-26,-5..8))', 'negative', /negative coordinates/],
+    ['5.12>', 'marker', /"<" or ">"/],
+    ['<5>..12', 'marker', /"<" or ">"/],
+    ['5>.12>', 'marker', /"<" or ">"/],
+    ['5..<(8.12)', 'marker', /"<" or ">"/],
+    ['-5', 'negative', /negative coordinate/],
+    ['-5^6', 'negative', /negative coordinate/],
+    ['complement(-41..-3)', 'negative', /negative coordinate/],
+    ['join(-27..-26,AB1.1:3..9)', 'negative', /negative coordinate/],
+    ['5..-3', 'negative', /negative coordinate/],
+    ['<-5..8', 'negative', /negative coordinate/],
+    ['join(-5..8,120..90)', 'negative', /negative coordinate/],
     ['AB1.1:3..9', 'remote', /only remote/],
     ['join(AB1.1:3..9,gap(5))', 'remote', /only remote/],
   ] as const)('names the unsupported syntax of %s', (text, syntax, message) => {
@@ -283,6 +293,108 @@ describe('formatLocation', () => {
     for (const text of ['<1..>5', '1^2', '5', '<5', '>5', 'order(1..3,7..9)', '5.9']) {
       expect(() => parseLocation(text, L, 'linear')).not.toThrow();
     }
+  });
+
+  it('reads "<" and ">" in the old places (#476)', () => {
+    // After its number a mark means what it means before it.
+    expect(segs('5..12>')).toEqual({
+      strand: 'forward',
+      segments: [[4, 12, '', '>']],
+      warnings: [],
+    });
+    expect(segs('5<..12')).toMatchObject({ segments: [[4, 12, '<', '']], warnings: [] });
+    expect(segs('<5..12>')).toMatchObject({ segments: [[4, 12, '<', '>']], warnings: [] });
+    expect(parseLocation('5>', L, 'linear').segments).toEqual(
+      parseLocation('>5', L, 'linear').segments,
+    );
+    expect(parseLocation('5<', L, 'linear').segments).toEqual(
+      parseLocation('<5', L, 'linear').segments,
+    );
+    // ">" at a start and "<" at an end put that end inside the range: the
+    // written bounds, and no partial mark.
+    for (const text of ['5..<12', '5>..12', '>5..12', '5..12<']) {
+      expect(segs(text)).toEqual({
+        strand: 'forward',
+        segments: [[4, 12, '', '']],
+        warnings: [INWARD_MARK_WARNING],
+      });
+    }
+    expect(segs('complement(join(79..<80,81..90))')).toMatchObject({
+      strand: 'reverse',
+      segments: [
+        [78, 80, '', ''],
+        [80, 90, '', ''],
+      ],
+    });
+    expect(isKeptAsReadWarning(INWARD_MARK_WARNING)).toBe(true);
+  });
+
+  it('reads ">5..12" to the feature it always did (#476)', () => {
+    // It parsed before, its mark dropped: the same segments, now with a layout.
+    expect(segs('>5..12').segments).toEqual(segs('5..12').segments);
+    expect(segs('>5..>12').segments).toEqual(segs('5..>12').segments);
+    // Merged across the origin with the next piece, as it was: no layout can
+    // write that back as listed, so there is none and no warning.
+    const merged = parseLocation('join(>95..100,1..3)', L, 'circular');
+    expect(merged.segments).toEqual([rangeSegment(94, 103)]);
+    expect(merged.layout).toBeUndefined();
+    expect(merged.warnings).toEqual([]);
+    expect(parseLocation('join(complement(1..3),complement(>95..100))', L, 'circular')).toEqual(
+      parseLocation('join(complement(1..3),complement(95..100))', L, 'circular'),
+    );
+    // The forms that were never read keep their pieces apart.
+    expect(parseLocation('join(95..100,1..3>)', L, 'circular').segments).toHaveLength(2);
+  });
+
+  it('reads a negative coordinate on a linear sequence as off the record (#477)', () => {
+    expect(segs('complement(-41..73)')).toEqual({
+      strand: 'reverse',
+      segments: [[0, 73, '<', '']],
+      warnings: [OFF_RECORD_WARNING],
+    });
+    // Beside a negative coordinate, one past the last base is read the same way.
+    expect(segs('-41..173')).toMatchObject({ segments: [[0, 100, '<', '>']] });
+    expect(segs('-5..>8')).toMatchObject({ segments: [[0, 8, '<', '>']] });
+    expect(segs('-5..(8.12)')).toMatchObject({ segments: [[0, 12, '<', '']] });
+    // Zero is a position in such a location; alone it is the error it was.
+    expect(segs('join(-9..0,5..8)')).toMatchObject({ segments: [[4, 8, '', '']] });
+    expect(() => parseLocation('0..5', L, 'linear')).toThrow(/outside/);
+    // Whole pieces off the record are not segments.
+    const cds = segs('complement(join(-27..-26,-5..8,20..30,120..130))');
+    expect(cds).toEqual({
+      strand: 'reverse',
+      segments: [
+        [0, 8, '<', ''],
+        [19, 30, '', ''],
+      ],
+      warnings: [OFF_RECORD_WARNING],
+    });
+    // Without a negative coordinate nothing changes.
+    expect(() => parseLocation('join(5..8,120..130)', L, 'linear')).toThrow(/outside/);
+    expect(isKeptAsReadWarning(OFF_RECORD_WARNING)).toBe(true);
+  });
+
+  it('reads a negative coordinate on a circular sequence back across the origin (#477)', () => {
+    expect(segs('-4..7', 'circular')).toEqual({
+      strand: 'forward',
+      segments: [[95, 107, '', '']],
+      warnings: [NEGATIVE_WARNING],
+    });
+    expect(parseLocation('-4..7', L, 'circular').segments).toEqual(
+      parseLocation('join(96..100,1..7)', L, 'circular').segments,
+    );
+    expect(segs('complement(-9..-3)', 'circular')).toMatchObject({
+      strand: 'reverse',
+      segments: [[90, 97, '', '']],
+    });
+    expect(segs('-9..0', 'circular')).toMatchObject({ segments: [[90, 100, '', '']] });
+    expect(segs('-4..>7', 'circular')).toMatchObject({ segments: [[95, 107, '', '>']] });
+    // Once round at most, and no end past the last base.
+    for (const text of ['-150..7', '-4..97', '-4..120', '-3..-9', '5..-3']) {
+      expect(() => parseLocation(text, L, 'circular')).toThrow(UnsupportedLocationError);
+    }
+    expect(() => parseLocation('0..5', L, 'circular')).toThrow(/outside/);
+    expect(isKeptAsReadWarning(NEGATIVE_WARNING)).toBe(true);
   });
 
   it('reads an unknown end as the one known base, and says so (#475)', () => {

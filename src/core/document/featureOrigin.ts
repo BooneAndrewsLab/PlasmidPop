@@ -8,6 +8,7 @@ import {
   advanceCodonStart,
   isLocatedQualifier,
   keepLocatedWithinOwnSegments,
+  leavingRecord,
   moveFeature,
   rangeSegment,
   siteSegment,
@@ -170,7 +171,14 @@ export function originRecord(
   const moved = moveFeature(feature, space, ownSpace(span), (loc) => relocate(loc, p, toOwn));
   if (moved === null) return null;
   const { origin: _origin, ...rest } = moved;
-  const whole: Feature = { ...rest, id: feature.id, strand: 'forward', segments: own.segments };
+  // Kept in its own coordinates, for whatever sequence its pieces end up on:
+  // a layout that measured from this record's ends is not kept (#477).
+  const whole: Feature = leavingRecord({
+    ...rest,
+    id: feature.id,
+    strand: 'forward',
+    segments: own.segments,
+  });
   // An intron's bases, so that pieces cut apart in it join back only across
   // the same ones. A join that steps back has none between those two.
   const gaps: number[] = [];

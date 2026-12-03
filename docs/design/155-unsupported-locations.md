@@ -20,6 +20,9 @@ nothing about the cause.
 
 ## Per syntax
 
+(As built for #463. Note 161 supersedes this table: everything in it but
+`?..?` and a one-of of ranges is now kept as read.)
+
 All are skipped with a named warning. None is supported, for one reason: a
 `Segment` keeps no original location text (only `single` for `<23` and `>30`),
 so reading `bond(24)` as base 24 would be written back as `24`: a different

@@ -4,6 +4,7 @@ import {
   type Segment,
   advanceCodonStart,
   keepLocatedWithinOwnSegments,
+  leavingRecord,
   moveFeature,
   rangeSegment,
 } from '../features';
@@ -214,7 +215,9 @@ export function extractRange(doc: SeqDocument, r: Range, name?: string): SeqDocu
           0,
         );
         if (keptLength === totalLength) {
-          features.push({ ...advanceCodonStart(moved, lost, f), id: newId() });
+          // Whole, but on another sequence: what its layout measured from
+          // this record's ends stays behind (#477).
+          features.push(leavingRecord({ ...advanceCodonStart(moved, lost, f), id: newId() }));
           return;
         }
         const clipped =

@@ -531,3 +531,413 @@ describe('features with no part on this sequence kept as read (#478)', () => {
     expect(isUnplacedFeature({ ...good, layout: placed })).toBe(false);
   });
 });
+
+function record(locus: string, features: readonly string[]): string {
+  return [
+    locus,
+    'FEATURES             Location/Qualifiers',
+    ...features,
+    'ORIGIN',
+    '        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt',
+    '//',
+    '',
+  ].join('\n');
+}
+
+// The forms of BioPerl's testfuzzy.genbank and NC_001284.gbk that are a "<"
+// or ">" beside a plain end of a range.
+const MARKER_FEATURES = [
+  '     misc_feature    <5..12',
+  '     misc_feature    5>..12',
+  '     misc_feature    5..<12',
+  '     misc_feature    5..12>',
+  '     misc_feature    <5..12>',
+  '     misc_feature    >20..25',
+  '     misc_feature    30>',
+  '     mRNA            complement(join(34..<40,45..50))',
+  '     intron          complement(52..<58)',
+  '     CDS             4..9',
+  '                     /transl_except=(pos:4..6>,aa:Sec)',
+];
+
+const MARKERS = record(
+  'LOCUS       M                         60 bp    DNA     linear   SYN 01-JAN-2000',
+  MARKER_FEATURES,
+);
+
+describe('"<" and ">" in the old places kept as read (#476)', () => {
+  it('reads every one, warns where an end lies inside the range, and writes the record back', () => {
+    const result = parseGenBank(MARKERS);
+    const inside = /: an end marked as lying inside the written range .* saved as read$/;
+    expect(result.warnings.map((w) => w.message)).toEqual([
+      expect.stringMatching(inside),
+      expect.stringMatching(inside),
+      expect.stringMatching(inside),
+      expect.stringMatching(inside),
+      expect.stringMatching(inside),
+    ]);
+    expect(result.warnings.map((w) => w.message.split(':')[0])).toEqual([
+      'misc_feature at 5>..12',
+      'misc_feature at 5..<12',
+      'misc_feature at >20..25',
+      'mRNA at complement(join(34..<40,45..50))',
+      'intron at complement(52..<58)',
+    ]);
+    expect(result.warnings.every((w) => w.inexact === undefined)).toBe(true);
+    const doc = only(MARKERS);
+    expect(doc.features.size).toBe(10);
+    expect(
+      doc.features
+        .all()
+        .map((f) =>
+          f.segments.map((s) =>
+            s.kind === 'range'
+              ? `${s.partialStart ? '<' : ''}${s.start}-${s.end}${s.partialEnd ? '>' : ''}`
+              : '',
+          ),
+        ),
+    ).toEqual([
+      ['<4-12'],
+      ['4-12'],
+      ['4-12'],
+      ['4-12>'],
+      ['<4-12>'],
+      ['19-25'],
+      ['29-30>'],
+      ['33-40', '44-50'],
+      ['51-58'],
+      ['3-9'],
+    ]);
+    const written = writeGenBank(doc);
+    expect(locations(written)).toEqual(locations(MARKER_FEATURES.join('\n')));
+    expect(writeGenBank(only(written))).toBe(written);
+  });
+
+  it('moves them with an edit upstream', () => {
+    const written = writeGenBank(only(MARKERS).insert(0, 'TT'));
+    expect(locations(written)).toEqual([
+      'misc_feature <7..14',
+      'misc_feature 7>..14',
+      'misc_feature 7..<14',
+      'misc_feature 7..14>',
+      'misc_feature <7..14>',
+      'misc_feature >22..27',
+      'misc_feature 32>',
+      'mRNA complement(join(36..<42,47..52))',
+      'intron complement(54..<60)',
+      'CDS 6..11',
+    ]);
+    // A located qualifier is moved as its bases and written the plain way.
+    expect(written).toContain('/transl_except=(pos:6..>8,aa:Sec)');
+  });
+
+  it('writes plainly an end inside a range that an edit changed', () => {
+    // A base put inside 20..25: ">20" no longer says where its start may lie.
+    const inside = locations(writeGenBank(only(MARKERS).insert(22, 'A')));
+    expect(inside).toContain('misc_feature 20..26');
+    // A trailing partial mark is the segment's own: it stays.
+    const grown = locations(writeGenBank(only(MARKERS).insert(8, 'A')));
+    expect(grown).toContain('misc_feature 5..13>');
+    expect(grown).toContain('misc_feature <5..13>');
+    expect(grown).toContain('misc_feature 5..13');
+    expect(grown).not.toContain('misc_feature 5..<13');
+  });
+
+  it('turns them over with the sequence and back', () => {
+    const doc = only(MARKERS).reverseComplement();
+    expect(locations(writeGenBank(doc))).toEqual([
+      'misc_feature complement(49..>56)',
+      'misc_feature complement(49..56<)',
+      'misc_feature complement(>49..56)',
+      'misc_feature complement(49<..56)',
+      'misc_feature complement(49<..>56)',
+      'misc_feature complement(36..<41)',
+      'misc_feature complement(31<)',
+      'mRNA join(11..16,>21..27)',
+      'intron >3..9',
+      'CDS complement(52..57)',
+    ]);
+    const turned = writeGenBank(doc);
+    expect(writeGenBank(only(turned))).toBe(turned);
+    expect(locations(writeGenBank(doc.reverseComplement()))).toEqual(
+      locations(MARKER_FEATURES.join('\n')),
+    );
+  });
+
+  it('follows the origin of a circle, and a copy onto another sequence', () => {
+    const circular = only(MARKERS).setTopology('circular').setOrigin(8);
+    const lines = locations(writeGenBank(circular));
+    expect(lines).toContain('misc_feature join(57>..60,1..4)');
+    expect(lines).toContain('misc_feature join(57..60,1..<4)');
+    expect(lines).toContain('misc_feature join(57..60,1..4>)');
+    expect(locations(writeGenBank(circular.setOrigin(52)))).toEqual(
+      locations(MARKER_FEATURES.join('\n')),
+    );
+    const whole = extractRange(only(MARKERS), { start: 18, end: 31 });
+    expect(locations(writeGenBank(whole))).toEqual(['misc_feature >2..7', 'misc_feature 12..12>']);
+    const piece = extractRange(only(MARKERS), { start: 21, end: 31 });
+    expect(locations(writeGenBank(piece))[0]).toBe('misc_feature <1..4');
+    const fragment = fragmentFromRange(only(MARKERS), { start: 0, end: 60 });
+    expect(parseFragmentJSON(fragmentToJSON(fragment))).toEqual(fragment);
+  });
+});
+
+// The shape of BioPerl's dmel_2Lchunk.gb (a chunk of a chromosome arm,
+// numbered from the chunk's first base) and Biopython's negative_location.gb.
+const CHUNK_FEATURES = [
+  '     gene            complement(-4163..7373)',
+  '                     /gene="l(2)gl"',
+  '     mRNA            complement(-4163..45)',
+  '     CDS             complement(join(-2781..-2655,-316..8,14..22,86..94))',
+  '                     /gene="l(2)gl"',
+  '     CDS             complement(-2..49)',
+  '     misc_feature    30..40',
+];
+
+const CHUNK = record(
+  'LOCUS       C                         60 bp    DNA     linear   SYN 01-JAN-2000',
+  CHUNK_FEATURES,
+);
+
+const WRAPPED_FEATURES = [
+  '     gene            complement(-4..7)',
+  '     misc_feature    -9..-3',
+  '     misc_feature    join(-2..3,20..25)',
+  '     misc_feature    30..40',
+];
+
+const WRAPPED = record(
+  'LOCUS       W                         60 bp    DNA     circular SYN 01-JAN-2000',
+  WRAPPED_FEATURES,
+);
+
+describe('coordinates off a linear record kept as read (#477)', () => {
+  it('reads the part on the record as a partial feature, warns, and writes the record back', () => {
+    const result = parseGenBank(CHUNK);
+    const off = /: coordinates before the first base or past the last one: .* saved as read$/;
+    expect(result.warnings.map((w) => w.message)).toEqual([
+      expect.stringMatching(off),
+      expect.stringMatching(off),
+      expect.stringMatching(off),
+      expect.stringMatching(off),
+    ]);
+    expect(result.warnings.every((w) => w.inexact === undefined)).toBe(true);
+    const doc = only(CHUNK);
+    expect(
+      doc.features
+        .all()
+        .map((f) =>
+          f.segments.map((s) =>
+            s.kind === 'range'
+              ? `${s.partialStart ? '<' : ''}${s.start}-${s.end}${s.partialEnd ? '>' : ''}`
+              : '',
+          ),
+        ),
+    ).toEqual([['<0-60>'], ['<0-45'], ['<0-8', '13-22'], ['<0-49'], ['29-40']]);
+    expect(doc.features.all().map((f) => f.strand)).toEqual([
+      'reverse',
+      'reverse',
+      'reverse',
+      'reverse',
+      'forward',
+    ]);
+    const written = writeGenBank(doc);
+    expect(locations(written)).toEqual(locations(CHUNK_FEATURES.join('\n')));
+    expect(writeGenBank(only(written))).toBe(written);
+  });
+
+  it('keeps what is off the record through an edit inside it, and never a stale number', () => {
+    // Two bases put in at 10: inside the gene and both mRNA and CDS ranges
+    // that reach the start; before the second on-record exon.
+    const inside = locations(writeGenBank(only(CHUNK).insert(10, 'TT')));
+    expect(inside).toEqual([
+      'gene complement(-4163..7375)',
+      'mRNA complement(-4163..47)',
+      'CDS complement(join(-2781..-2655,-316..8,16..24,88..96))',
+      'CDS complement(-2..51)',
+      'misc_feature 32..42',
+    ]);
+    // Bases put before everything: no feature runs off the start any more.
+    // A position past the last base is written only beside a negative one,
+    // which the first CDS still has in its exon before the record.
+    const before = locations(writeGenBank(only(CHUNK).insert(0, 'TT')));
+    expect(before).toEqual([
+      'gene complement(<3..>62)',
+      'mRNA complement(<3..47)',
+      'CDS complement(join(-2781..-2655,<3..10,16..24,88..96))',
+      'CDS complement(<3..51)',
+      'misc_feature 32..42',
+    ]);
+    // Whatever is written reads back to the same features.
+    for (const doc of [only(CHUNK).insert(10, 'TT'), only(CHUNK).insert(0, 'TT')]) {
+      const text = writeGenBank(doc);
+      expect(writeGenBank(only(text))).toBe(text);
+    }
+    // The first bases deleted: the feature still starts as far before the record.
+    const cut = locations(writeGenBank(only(CHUNK).delete({ start: 0, end: 5 })));
+    expect(cut[1]).toBe('mRNA complement(-4163..40)');
+    // The on-record part of an exon deleted: the layout no longer fits.
+    const gone = locations(writeGenBank(only(CHUNK).delete({ start: 13, end: 22 })));
+    expect(gone[2]).toBe('CDS complement(<1..>8)');
+  });
+
+  it('turns over with the sequence, and writes the segments once it is closed or the feature leaves it', () => {
+    // Turned over, what ran off the start runs off the end. A position past
+    // the last base is read back only beside a negative one, so the two
+    // features left without one are written from their segments.
+    const turned = only(CHUNK).reverseComplement();
+    expect(locations(writeGenBank(turned))).toEqual([
+      'gene -7312..4224',
+      'mRNA 16..>60',
+      'CDS join(-33..-25,39..47,53..377,2716..2842)',
+      'CDS 12..>60',
+      'misc_feature complement(21..31)',
+    ]);
+    const text = writeGenBank(turned);
+    expect(writeGenBank(only(text))).toBe(text);
+    expect(locations(writeGenBank(turned.reverseComplement()))).toEqual(
+      locations(CHUNK_FEATURES.join('\n')),
+    );
+    const closed = locations(writeGenBank(only(CHUNK).setTopology('circular')));
+    expect(closed).toEqual([
+      'gene complement(<1..>60)',
+      'mRNA complement(<1..45)',
+      'CDS complement(join(<1..8,14..22))',
+      'CDS complement(<1..49)',
+      'misc_feature 30..40',
+    ]);
+    // Opened again nothing was lost: the layout was only not used.
+    expect(
+      locations(writeGenBank(only(CHUNK).setTopology('circular').setTopology('linear'))),
+    ).toEqual(locations(CHUNK_FEATURES.join('\n')));
+    // A whole extract and a paste are other sequences: nothing is measured
+    // from this record's ends there.
+    const whole = extractRange(only(CHUNK), { start: 0, end: 50 });
+    expect(locations(writeGenBank(whole))).toEqual([
+      'gene complement(<1..>50)',
+      'mRNA complement(<1..45)',
+      'CDS complement(join(<1..8,14..22))',
+      'CDS complement(<1..49)',
+      'misc_feature 30..40',
+    ]);
+    const fragment = fragmentFromRange(only(CHUNK), { start: 0, end: 60 });
+    expect(fragment.features.every((f) => f.layout === undefined)).toBe(true);
+    const pasted = only(MARKERS).insertFragment({ start: 0, end: 0 }, fragment);
+    expect(locations(writeGenBank(pasted))).toEqual(
+      expect.arrayContaining(['gene complement(<1..>60)', 'mRNA complement(<1..45)']),
+    );
+  });
+
+  it('leaves a located qualifier with such a location as written', () => {
+    const text = record(
+      'LOCUS       Q                         60 bp    DNA     linear   SYN 01-JAN-2000',
+      [
+        '     CDS             complement(-2..49)',
+        '                     /transl_except=(pos:-2..1,aa:Sec)',
+      ],
+    );
+    const written = writeGenBank(only(text).insert(20, 'TT'));
+    expect(written).toContain('/transl_except=(pos:-2..1,aa:Sec)');
+  });
+
+  it('still skips a location wholly off the record, by name', () => {
+    const text = record(
+      'LOCUS       S                         60 bp    DNA     linear   SYN 01-JAN-2000',
+      ['     misc_feature    complement(join(-27..-26,-5..-1))', '     misc_feature    1..3'],
+    );
+    const result = parseGenBank(text);
+    expect(result.documents[0]?.features.size).toBe(1);
+    expect(result.documents[0]?.metadata.unplaced).toBeUndefined();
+    expect(result.warnings.map((w) => w.message)).toEqual([
+      expect.stringMatching(
+        /^Skipped misc_feature feature: a negative coordinate is supported only/,
+      ),
+    ]);
+  });
+});
+
+describe('negative coordinates on a circular record kept as read (#477)', () => {
+  it('reads them back across the origin, warns, and writes the record back', () => {
+    const result = parseGenBank(WRAPPED);
+    const back = /: zero or negative coordinates counted back across the origin .* saved as read$/;
+    expect(result.warnings.map((w) => w.message)).toEqual([
+      expect.stringMatching(back),
+      expect.stringMatching(back),
+      expect.stringMatching(back),
+    ]);
+    const doc = only(WRAPPED);
+    expect(
+      doc.features
+        .all()
+        .map((f) => f.segments.map((s) => (s.kind === 'range' ? [s.start, s.end] : []))),
+    ).toEqual([
+      [[55, 67]],
+      [[50, 57]],
+      [
+        [57, 63],
+        [19, 25],
+      ],
+      [[29, 40]],
+    ]);
+    const written = writeGenBank(doc);
+    expect(locations(written)).toEqual(locations(WRAPPED_FEATURES.join('\n')));
+    expect(writeGenBank(only(written))).toBe(written);
+  });
+
+  it('follows the origin, and is written plainly once the feature is clear of it', () => {
+    const doc = only(WRAPPED);
+    expect(locations(writeGenBank(doc.setOrigin(58)))).toEqual([
+      'gene complement(-2..9)',
+      'misc_feature 53..59',
+      // A zero is read as a position only beside a negative one.
+      'misc_feature join(60,1..5,22..27)',
+      'misc_feature 32..42',
+    ]);
+    const clear = locations(writeGenBank(doc.setOrigin(45)));
+    expect(clear).toEqual([
+      'gene complement(11..22)',
+      'misc_feature 6..12',
+      'misc_feature join(13..18,35..40)',
+      'misc_feature 45..55',
+    ]);
+    for (const moved of [doc.setOrigin(58), doc.setOrigin(45), doc.setOrigin(53)]) {
+      const text = writeGenBank(moved);
+      expect(writeGenBank(only(text))).toBe(text);
+    }
+    // Back where it was, it is spelled as it was read.
+    expect(locations(writeGenBank(doc.setOrigin(45).setOrigin(15)))).toEqual(
+      locations(WRAPPED_FEATURES.join('\n')),
+    );
+  });
+
+  it('follows an insertion, turns over with the sequence, and opens into a line', () => {
+    const doc = only(WRAPPED);
+    // Upstream of everything but the wrapped parts.
+    expect(locations(writeGenBank(doc.insert(10, 'TT')))).toEqual([
+      'gene complement(-4..7)',
+      'misc_feature -9..-3',
+      'misc_feature join(-2..3,22..27)',
+      'misc_feature 32..42',
+    ]);
+    // Inside the gene: not the range that was read.
+    expect(locations(writeGenBank(doc.insert(2, 'TT')))[0]).toBe(
+      'gene complement(join(58..62,1..9))',
+    );
+    const turned = doc.reverseComplement();
+    expect(locations(writeGenBank(turned))).toEqual([
+      'gene -6..5',
+      'misc_feature complement(4..10)',
+      'misc_feature complement(join(36..41,-2..3))',
+      'misc_feature complement(21..31)',
+    ]);
+    const text = writeGenBank(turned);
+    expect(writeGenBank(only(text))).toBe(text);
+    expect(locations(writeGenBank(turned.reverseComplement()))[0]).toBe('gene complement(-4..7)');
+    expect(locations(writeGenBank(doc.setTopology('linear')))).toEqual([
+      'gene complement(join(56..60,1..7))',
+      'misc_feature 51..57',
+      'misc_feature join(58..60,1..3,20..25)',
+      'misc_feature 30..40',
+    ]);
+  });
+});

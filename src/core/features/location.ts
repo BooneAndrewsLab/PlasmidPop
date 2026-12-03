@@ -5,9 +5,13 @@ import {
   type LayoutNode,
   type ListOperator,
   type LocationLayout,
+  type MarkedEnd,
+  type OffRecordNode,
   type PositionSpelling,
   type SegmentLeaf,
+  hasChunkNumbering,
   layoutFits,
+  someLayoutNode,
 } from './layout';
 import { type Segment, rangeSegment, siteSegment } from './segment';
 
@@ -16,18 +20,19 @@ import { type Segment, rangeSegment, siteSegment } from './segment';
  *
  *   location   := complement(location) | join(location, ...) | order(location, ...)
  *               | bond(location, ...) | site(location, ...) | gap(n) | ACC.v:simple | simple
- *   simple     := [<]end..[>]end | a | a^b | a.b | (a.b) | one-of(a, b, ...)
- *   end        := n | (a.b) | one-of(a, b, ...) | ?
+ *   simple     := end..end | a | a^b | a.b | (a.b) | one-of(a, b, ...)
+ *   end        := [<>]n | n[<>] | -n | (a.b) | one-of(a, b, ...) | ?
  *
  * Coordinates in the text are 1-based inclusive; our segments are 0-based
  * half-open. What the segments cannot hold (a bond/site operator, a remote or
  * gap piece, parts on both strands, an uncertain or unknown end, a position
- * uncertain as a whole) goes in the location's `layout` so it is written back
- * as read (item 161). The rest of the INSDC syntax we do not model (`5..<12`,
- * negative coordinates) is rejected with an `UnsupportedLocationError` that
- * names the syntax (item 155). So is a location with no part on this
- * sequence, unless the caller asks for it (`unplaced`): it has no segment,
- * so it cannot be a feature's.
+ * uncertain as a whole, a `<` or `>` in one of the old places, a zero or
+ * negative coordinate) goes in the location's `layout` so it is written back
+ * as read (item 161). What is left that we do not model (`?..?`, a one-of of
+ * ranges, a location wholly off the record) is rejected with an
+ * `UnsupportedLocationError` that names the syntax (item 155). So is a
+ * location with no part on this sequence, unless the caller asks for it
+ * (`unplaced`): it has no segment, so it cannot be a feature's.
  */
 
 export class LocationError extends Error {
@@ -60,8 +65,9 @@ const DESCRIPTIONS: Readonly<Record<UnsupportedSyntax, string>> = {
   uncertain:
     'an unknown position (?) or an uncertain one, such as (5.10), is supported only alone or as an end of a range with a known end, such as 1..? and (5.10)..20; other uses are not',
   marker:
-    'locations that put "<" or ">" anywhere but before the start and before the end, such as 5..<12, are not supported',
-  negative: 'locations with negative coordinates are not supported',
+    '"<" or ">" is supported before or after a plain end of a range, such as 5..<12 and 5>..12; other placements, such as 5.12>, are not',
+  negative:
+    'a negative coordinate is supported only as an end of a plain range, such as -41..73, in a location with a part on this sequence; other uses are not',
 };
 
 /**
@@ -70,8 +76,8 @@ const DESCRIPTIONS: Readonly<Record<UnsupportedSyntax, string>> = {
  * uncertain end of a range, a remote part beside a local one) never is.
  */
 const UNSUPPORTED: readonly { readonly syntax: UnsupportedSyntax; readonly test: RegExp }[] = [
-  { syntax: 'negative', test: /(?:^|[(,.])\s*-\d/ },
-  { syntax: 'marker', test: /\.\.\s*<|\d\s*>/ },
+  { syntax: 'negative', test: /(?:^|[(,.<>])\s*-\d/ },
+  { syntax: 'marker', test: /\.\s*<|\d\s*[<>]/ },
   { syntax: 'uncertain', test: /\?|\(\s*\d+\s*\.\s*\d+\s*\)/ },
   { syntax: 'one-of', test: /\bone-of\s*\(/ },
   { syntax: 'gap', test: /\bgap\s*\(/ },
@@ -115,6 +121,8 @@ type LocNode =
   | { readonly kind: 'list'; readonly operator: ListOperator; readonly parts: readonly LocNode[] }
   /** A remote `ACC.v:a..b` or a `gap(n)`: no bases of this sequence. */
   | { readonly kind: 'verbatim'; readonly what: 'remote' | 'gap'; readonly text: string }
+  /** A range wholly off a linear record, made of a range by `placeOffRecord`. */
+  | OffRecordNode
   | SimpleNode;
 
 type SimpleNode =
@@ -126,10 +134,15 @@ type SimpleNode =
       readonly partialEnd: boolean;
       /** `a.b` form: a single base somewhere between a and b. */
       readonly fuzzy: boolean;
-      /** `(a.b)`, `one-of(...)` or `?` for the start; `a` is its lowest value. */
+      /**
+       * `(a.b)`, `one-of(...)` or `?` for the start (`a` is its lowest
+       * value), or a `<`/`>` in an old place (#476).
+       */
       readonly startSpell?: EndSpelling;
       /** The same for the end; `b` is its highest value. */
       readonly endSpell?: EndSpelling;
+      /** `>a..b` with nothing else unusual: it parsed before #476, its `>` dropped. */
+      readonly legacyMark?: boolean;
       /** A location that is `(a.b)` or `one-of(...)` alone: one base somewhere in `a..b`. */
       readonly wholeSpell?: PositionSpelling;
     }
@@ -138,13 +151,23 @@ type SimpleNode =
       readonly a: number;
       readonly partialStart: boolean;
       readonly partialEnd: boolean;
+      /** `5<`: the mark written after the number (#476). */
+      readonly startSpell?: MarkedEnd;
+      /** `5>`. */
+      readonly endSpell?: MarkedEnd;
     }
   | { readonly kind: 'site'; readonly a: number; readonly b: number };
 
 /** One end of a range as written: a number, `(a.b)`, `one-of(a,b,...)` or `?` (no values). */
 interface Bound {
-  readonly kind: 'plain' | EndSpelling['kind'];
+  readonly kind: 'plain' | 'between' | 'one-of' | 'unknown';
   readonly values: readonly number[];
+  /** A plain number written with a minus sign. */
+  readonly signed?: boolean;
+  /** `<` or `>` written before a plain number. */
+  readonly lead?: '<' | '>' | null;
+  /** The same written after it. */
+  readonly trail?: '<' | '>' | null;
 }
 
 /** How a bound that is not a plain number is spelled, its values counted as `offset` says. */
@@ -152,6 +175,28 @@ function endSpelling(bound: Bound, offset: (value: number) => number): EndSpelli
   if (bound.kind === 'plain') return undefined;
   if (bound.kind === 'unknown') return { kind: 'unknown', offsets: [] };
   return { kind: bound.kind, offsets: bound.values.map(offset) };
+}
+
+function marked(mark: '<' | '>', trailing: boolean): MarkedEnd {
+  return { kind: 'marker', mark, trailing, offsets: [] };
+}
+
+/**
+ * What the marks at one end of a range say (#476). `outward` is the mark
+ * that means "beyond this record" there, `<` at a start and `>` at an end:
+ * the segment's partial mark, spelled only when it trails its number. The
+ * other mark puts the end somewhere inside the range and is always spelled.
+ */
+function endMarks(
+  bound: Bound,
+  outward: '<' | '>',
+): { partial: boolean; spelling: MarkedEnd | undefined } {
+  const mark = bound.lead ?? bound.trail ?? null;
+  if (mark === null) return { partial: false, spelling: undefined };
+  const trailing = bound.lead == null;
+  if (mark === outward)
+    return { partial: true, spelling: trailing ? marked(mark, true) : undefined };
+  return { partial: false, spelling: marked(mark, trailing) };
 }
 
 const LIST_OPERATORS: readonly ListOperator[] = ['join', 'order', 'bond', 'site'];
@@ -251,18 +296,34 @@ class LocationParser {
     return { kind: 'plain', values: [this.parseNumber()] };
   }
 
+  private mark(): '<' | '>' | null {
+    if (this.tryConsume('<')) return '<';
+    return this.tryConsume('>') ? '>' : null;
+  }
+
+  /**
+   * One end as written: a number with a `<` or `>` before or after it, a
+   * number with a minus sign, or one of the uncertain forms.
+   */
+  private parseEnd(): Bound {
+    const lead = this.mark();
+    if (lead !== null) return { kind: 'plain', values: [this.parseNumber()], lead };
+    if (this.tryConsume('-')) {
+      // No space between the sign and its digits.
+      if (!/\d/.test(this.text.charAt(this.pos)))
+        this.fail(`expected a number at offset ${this.pos}`);
+      return { kind: 'plain', values: [-this.parseNumber()], signed: true };
+    }
+    const bound = this.parseBound();
+    return bound.kind === 'plain' ? { ...bound, trail: this.mark() } : bound;
+  }
+
   private parseSimple(): SimpleNode {
-    const partialStart = this.tryConsume('<');
-    const leadingGreater = !partialStart && this.tryConsume('>');
-    const first: Bound =
-      partialStart || leadingGreater
-        ? { kind: 'plain', values: [this.parseNumber()] }
-        : this.parseBound();
+    const first = this.parseEnd();
+    const partialStart = first.lead === '<' || first.trail === '<';
+    const leadingGreater = first.lead === '>';
     if (this.tryConsume('..')) {
-      const partialEnd = this.tryConsume('>');
-      const second: Bound = partialEnd
-        ? { kind: 'plain', values: [this.parseNumber()] }
-        : this.parseBound();
+      const second = this.parseEnd();
       if (first.kind === 'unknown' && second.kind === 'unknown') {
         this.fail('a range needs one known end');
       }
@@ -270,19 +331,23 @@ class LocationParser {
       // says, one base for a plain number.
       const a = Math.min(...(first.kind === 'unknown' ? second : first).values);
       const b = Math.max(...(second.kind === 'unknown' ? first : second).values);
-      const startSpell = endSpelling(first, (v) => v - a);
-      const endSpell = endSpelling(second, (v) => b - v);
+      const startMarks = endMarks(first, '<');
+      const endMarksOf = endMarks(second, '>');
+      const startSpell = startMarks.spelling ?? endSpelling(first, (v) => v - a);
+      const endSpell = endMarksOf.spelling ?? endSpelling(second, (v) => b - v);
       return {
         kind: 'range',
         a,
         b,
-        partialStart,
-        partialEnd,
+        partialStart: startMarks.partial,
+        partialEnd: endMarksOf.partial,
         fuzzy: false,
         ...(startSpell === undefined ? {} : { startSpell }),
         ...(endSpell === undefined ? {} : { endSpell }),
+        ...(leadingGreater && endSpell === undefined && !second.signed ? { legacyMark: true } : {}),
       };
     }
+    if (first.signed === true) this.fail('a negative position must be an end of a range');
     if (first.kind === 'unknown') this.fail('an unknown position must be an end of a range');
     if (first.kind !== 'plain') {
       // `(5.10)` or `one-of(5,10)` alone: a single base somewhere in 5..10.
@@ -298,14 +363,20 @@ class LocationParser {
       };
     }
     const a = first.values[0] ?? 0;
-    if (this.tryConsume('^')) {
-      return { kind: 'site', a, b: this.parseNumber() };
+    if (first.trail == null) {
+      if (this.tryConsume('^')) {
+        return { kind: 'site', a, b: this.parseNumber() };
+      }
+      if (this.tryConsume('.')) {
+        const b = this.parseNumber();
+        return { kind: 'range', a, b, partialStart, partialEnd: false, fuzzy: true };
+      }
+      return { kind: 'point', a, partialStart, partialEnd: leadingGreater };
     }
-    if (this.tryConsume('.')) {
-      const b = this.parseNumber();
-      return { kind: 'range', a, b, partialStart, partialEnd: false, fuzzy: true };
-    }
-    return { kind: 'point', a, partialStart, partialEnd: leadingGreater };
+    // `5>` is `>5` and `5<` is `<5`, the mark written after the number.
+    return first.trail === '<'
+      ? { kind: 'point', a, partialStart: true, partialEnd: false, startSpell: marked('<', true) }
+      : { kind: 'point', a, partialStart: false, partialEnd: true, endSpell: marked('>', true) };
   }
 }
 
@@ -337,6 +408,21 @@ export const UNKNOWN_END_WARNING =
 export const UNCERTAIN_POSITION_WARNING =
   'a single position somewhere in a range: drawn as the whole range, saved as read';
 
+/**
+ * The warning for `>5..12` and `5..<12` (#476): an end said to lie after the
+ * written start, or before the written end.
+ */
+export const INWARD_MARK_WARNING =
+  'an end marked as lying inside the written range (">" at the start or "<" at the end): drawn to the written positions and not as partial, saved as read';
+
+/** The warning for a linear location with coordinates off the record (#477). */
+export const OFF_RECORD_WARNING =
+  'coordinates before the first base or past the last one: only the part on this sequence is drawn, as a partial feature, saved as read';
+
+/** The warning for a zero or negative coordinate on a circular sequence (#477). */
+export const NEGATIVE_WARNING =
+  'zero or negative coordinates counted back across the origin of the circular sequence, saved as read';
+
 /** The warning for a location read with `unplaced` that has no part on this sequence (#478). */
 export const UNPLACED_WARNING =
   'no part on this sequence (only remote or gap parts): not drawn or listed, saved as read';
@@ -367,6 +453,8 @@ interface Extras {
   operator: boolean;
   /** A join inside an order, or the reverse. */
   nested: boolean;
+  /** A range wholly off the record (#477). */
+  offRecord: boolean;
 }
 
 /**
@@ -430,6 +518,9 @@ function flatten(
     case 'verbatim':
       if (extras.verbatim !== 'remote') extras.verbatim = node.what;
       return;
+    case 'off-record':
+      extras.offRecord = true;
+      return;
     case 'range':
     case 'point':
     case 'site':
@@ -438,9 +529,123 @@ function flatten(
 }
 
 function isSpelled(node: SimpleNode): boolean {
+  if (node.kind === 'site') return false;
   return (
-    node.kind === 'range' &&
-    (node.startSpell !== undefined || node.endSpell !== undefined || node.wholeSpell !== undefined)
+    node.startSpell !== undefined ||
+    node.endSpell !== undefined ||
+    (node.kind === 'range' && node.wholeSpell !== undefined)
+  );
+}
+
+function spelledAs(node: SimpleNode, kind: EndSpelling['kind']): boolean {
+  return node.kind !== 'site' && (node.startSpell?.kind === kind || node.endSpell?.kind === kind);
+}
+
+/** `>5..12` or `5..<12`, trailing or not: an end said to lie inside the range. */
+function hasInwardMark(node: SimpleNode): boolean {
+  if (node.kind !== 'range') return false;
+  return (
+    (node.startSpell?.kind === 'marker' && node.startSpell.mark === '>') ||
+    (node.endSpell?.kind === 'marker' && node.endSpell.mark === '<')
+  );
+}
+
+type RangeNode = Extract<SimpleNode, { kind: 'range' }>;
+
+/** A range of two plain numbers, whose coordinates may be zero or negative (#477). */
+function isPlainRange(node: LocNode): node is RangeNode {
+  return node.kind === 'range' && !node.fuzzy && node.wholeSpell === undefined;
+}
+
+function someRange(node: LocNode, test: (range: RangeNode) => boolean): boolean {
+  if (node.kind === 'complement') return someRange(node.inner, test);
+  if (node.kind === 'list') return node.parts.some((p) => someRange(p, test));
+  return isPlainRange(node) && test(node);
+}
+
+function mapRanges(node: LocNode, map: (range: RangeNode) => LocNode): LocNode {
+  if (node.kind === 'complement') return { kind: 'complement', inner: mapRanges(node.inner, map) };
+  if (node.kind === 'list') return { ...node, parts: node.parts.map((p) => mapRanges(p, map)) };
+  return isPlainRange(node) ? map(node) : node;
+}
+
+/**
+ * A range with a zero or negative coordinate on a linear sequence (#477):
+ * the feature runs off the record, as in a chunk cut from a longer sequence
+ * and numbered from the chunk's first base. A range across an edge becomes
+ * the part on the record, partial at that edge, with how far it runs past it
+ * as the end's spelling; a range wholly off the record becomes an off-record
+ * piece. In a location numbered that way a position past the last base is
+ * read the same; in any other it is the error it always was.
+ */
+function offLinearRecord(node: RangeNode, seqLength: number, fail: () => never): LocNode {
+  const { a, b } = node;
+  const bare =
+    !node.partialStart &&
+    !node.partialEnd &&
+    node.startSpell === undefined &&
+    node.endSpell === undefined;
+  if (b <= 0 || a > seqLength) {
+    if (a > b || !bare) fail();
+    return b <= 0
+      ? { kind: 'off-record', side: 'before', near: 1 - b, far: 1 - a }
+      : { kind: 'off-record', side: 'after', near: a - seqLength, far: b - seqLength };
+  }
+  const before = a <= 0;
+  const after = b > seqLength;
+  if (!before && !after) return node;
+  if (before && (node.partialStart || node.startSpell !== undefined)) fail();
+  if (after && (node.partialEnd || node.endSpell !== undefined)) fail();
+  const { legacyMark: _legacy, ...rest } = node;
+  return {
+    ...rest,
+    a: before ? 1 : a,
+    b: after ? seqLength : b,
+    partialStart: node.partialStart || before,
+    partialEnd: node.partialEnd || after,
+    ...(before ? { startSpell: { kind: 'off-record', offsets: [1 - a] } as const } : {}),
+    ...(after ? { endSpell: { kind: 'off-record', offsets: [b - seqLength] } as const } : {}),
+  };
+}
+
+/**
+ * A range with a zero or negative coordinate on a circular sequence (#477):
+ * the position counted back from base 1, so 0 is the last base and
+ * `-4..7` runs across the origin. Nothing is off a circle.
+ */
+function acrossOrigin(node: RangeNode, seqLength: number, fail: () => never): LocNode {
+  const { a, b } = node;
+  if (a > 0 && b > 0) return node;
+  const start = a + seqLength;
+  if (a > 0 || start < 1 || node.partialStart || node.startSpell !== undefined) fail();
+  const negative = { kind: 'negative', offsets: [] } as const;
+  if (b <= 0) {
+    if (a > b || node.partialEnd || node.endSpell !== undefined) fail();
+    const endSpell = { kind: 'negative', offsets: [-b] } as const;
+    return { ...node, a: start, b: b + seqLength, startSpell: negative, endSpell };
+  }
+  // More than once round, or an end past the last base.
+  if (b >= start) fail();
+  return { ...node, a: start, startSpell: negative };
+}
+
+/** The location with its negative coordinates given their meaning (#477). */
+function placeOffRecord(
+  root: LocNode,
+  text: string,
+  seqLength: number,
+  topology: Topology,
+): LocNode {
+  // The minus sign is the mark of such numbering. A zero beside one is a
+  // position like the others; alone, `0..5` is the error it always was.
+  if (seqLength < 1 || !someRange(root, (r) => r.a < 0 || r.b < 0)) return root;
+  const fail = (): never => {
+    throw unsupportedError(text, 'negative');
+  };
+  return mapRanges(root, (range) =>
+    topology === 'circular'
+      ? acrossOrigin(range, seqLength, fail)
+      : offLinearRecord(range, seqLength, fail),
   );
 }
 
@@ -561,6 +766,8 @@ function layoutNode(
     }
     case 'verbatim':
       return { kind: 'verbatim', text: node.text };
+    case 'off-record':
+      return node;
     case 'range':
     case 'point':
     case 'site':
@@ -591,9 +798,10 @@ export function parseLocation(
   } catch (e) {
     throw e instanceof LocationError ? classifyFailure(text, e) : e;
   }
+  root = placeOffRecord(root, text, seqLength, topology);
   let warnings: string[] = [];
   const parts: FlatPart[] = [];
-  const extras: Extras = { verbatim: null, operator: false, nested: false };
+  const extras: Extras = { verbatim: null, operator: false, nested: false, offRecord: false };
   let strand: Strand = 'forward';
   let reverseOrder = false;
   let mixed = false;
@@ -621,6 +829,9 @@ export function parseLocation(
     }
   }
   if (parts.length === 0) {
+    // Every piece off the record: what is there measures from a record no
+    // feature here is on, so it is not kept beside the features either.
+    if (extras.offRecord) throw unsupportedError(text, 'negative');
     // Only remote or gap pieces: nothing on this sequence to hold.
     const tree = options.unplaced === true ? layoutNode(root, { n: 0 }, () => null) : null;
     if (tree === null) throw unsupportedError(text, extras.verbatim ?? 'remote');
@@ -637,11 +848,22 @@ export function parseLocation(
   if (parts.some((p) => p.node.kind === 'range' && p.node.wholeSpell !== undefined)) {
     warnings.push(UNCERTAIN_POSITION_WARNING);
   }
+  if (extras.offRecord || parts.some((p) => spelledAs(p.node, 'off-record'))) {
+    warnings.push(OFF_RECORD_WARNING);
+  }
+  if (parts.some((p) => spelledAs(p.node, 'negative'))) warnings.push(NEGATIVE_WARNING);
 
-  // What only a layout can write. A nested join or order alone is one more
-  // such thing (#478), decided below.
+  // A location that parsed before layouts could keep it: a nested join or
+  // order (#478), or `>5..12`, whose mark was dropped (#476).
+  const isLegacy = (node: SimpleNode): boolean => node.kind === 'range' && node.legacyMark === true;
+  const parsedBefore = extras.nested || parts.some((p) => isLegacy(p.node));
+  // What only a layout can write, and never parsed without one.
   const needsLayout =
-    extras.verbatim !== null || extras.operator || mixed || parts.some((p) => isSpelled(p.node));
+    extras.verbatim !== null ||
+    extras.operator ||
+    extras.offRecord ||
+    mixed ||
+    parts.some((p) => isSpelled(p.node) && !isLegacy(p.node));
   const n = parts.length;
   const ordered = reverseOrder ? [...parts].reverse() : parts;
   const raw = ordered.map((p) => simpleToSegment(p.node, seqLength, topology, warnings));
@@ -667,13 +889,13 @@ export function parseLocation(
     topology === 'circular'
       ? mergeOriginSpanning(raw, seqLength, may)
       : { segments: raw, into: raw.map((_, k) => k) };
-  let laidOut = needsLayout || extras.nested;
+  let laidOut = needsLayout || parsedBefore;
   let merged = mergedWith(laidOut ? mayMerge : () => true);
-  if (extras.nested && !needsLayout) {
-    // This location parsed before layouts kept nesting, and must give the
+  if (parsedBefore && !needsLayout) {
+    // This location parsed before a layout could keep it, and must give the
     // same segments now. Where they merged two pieces across the origin that
-    // a layout could not write back as listed, there is no layout and the
-    // nesting is flattened, as it was.
+    // a layout could not write back as listed, there is no layout: the
+    // nesting is flattened and the mark dropped, as they were.
     const flat = mergedWith(() => true);
     if (flat.segments.length !== merged.segments.length) {
       laidOut = false;
@@ -681,6 +903,7 @@ export function parseLocation(
     }
   }
   if (laidOut && extras.nested) warnings = warnings.map(keptNestedWarning);
+  if (laidOut && parts.some((p) => hasInwardMark(p.node))) warnings.push(INWARD_MARK_WARNING);
   const segments = merged.segments;
   const joining: SegmentJoining | undefined =
     (top.kind === 'list' && top.operator === 'order') || extras.operator ? 'order' : undefined;
@@ -693,7 +916,13 @@ export function parseLocation(
     if (k > 0 && merged.into[k - 1] === index) return null;
     const seg = segments[index];
     const node = parts[r]?.node;
-    if (seg === undefined || node?.kind !== 'range' || seg.kind !== 'range' || !isSpelled(node)) {
+    if (
+      seg === undefined ||
+      node === undefined ||
+      node.kind === 'site' ||
+      seg.kind !== 'range' ||
+      !isSpelled(node)
+    ) {
       return { kind: 'segment', index, segment: seg?.kind ?? 'range' };
     }
     return {
@@ -702,7 +931,7 @@ export function parseLocation(
       segment: 'range',
       ...(node.startSpell === undefined ? {} : { start: node.startSpell }),
       ...(node.endSpell === undefined ? {} : { end: node.endSpell }),
-      ...(node.wholeSpell === undefined ? {} : { whole: node.wholeSpell }),
+      ...(node.kind !== 'range' || node.wholeSpell === undefined ? {} : { whole: node.wholeSpell }),
       length: seg.end - seg.start,
     };
   };
@@ -762,47 +991,162 @@ function spell(spelling: EndSpelling, values: readonly number[]): string {
   return spelling.kind === 'between' ? `(${values.join('.')})` : `one-of(${values.join(',')})`;
 }
 
+/** What a layout is written for: the feature's segments and the sequence they are on. */
+interface Writing {
+  readonly segments: readonly Segment[];
+  readonly seqLength: number;
+  readonly topology: Topology;
+  /**
+   * Whether the text may count on having a negative coordinate, beside which
+   * a zero or a position past the last base is read as one (`formatLayout`).
+   */
+  readonly numbered: boolean;
+  /** Set when a negative coordinate is written. */
+  readonly seen: { negative: boolean };
+}
+
+/** A coordinate that may be zero or negative, noted when it is negative. */
+function coordinate(value: number, w: Writing): string {
+  if (value < 0) w.seen.negative = true;
+  return String(value);
+}
+
+/** What `formatLeaf` knows about the segment an end is spelled on. */
+interface LeafContext {
+  readonly seg: Extract<Segment, { kind: 'range' }>;
+  readonly seqLength: number;
+  readonly topology: Topology;
+  /** The segment still has the length it was read with. */
+  readonly sameLength: boolean;
+  readonly w: Writing;
+}
+
 /**
- * A segment leaf's pieces: the segment as `formatSegment` writes it, with an
- * end spelled as read while the segment still has the length it was read
- * with and no `<`/`>` at that end. A position spelled as a whole (`(5.10)`)
- * is written so while the segment also has no `<`/`>` and does not cross the
- * origin.
+ * Whether an end's spelling still says something true of the segment. An
+ * uncertain, unknown or inward-marked end needs the read length and no
+ * `<`/`>` there; a trailing partial mark needs the mark; an end off the
+ * record needs a linear sequence and the segment still partial at that edge;
+ * a negative one needs a circular sequence, a negative end the segment as far
+ * before the origin as it was (and `formatLeaf` checks that the segment
+ * crosses the origin, or does not, as it did).
  */
-function formatLeaf(
-  leaf: SegmentLeaf,
-  seg: Segment,
-  seqLength: number,
-  topology: Topology,
-): string[] {
+function usable(
+  spelling: EndSpelling | undefined,
+  at: 'start' | 'end',
+  ctx: LeafContext,
+): EndSpelling | undefined {
+  if (spelling === undefined) return undefined;
+  const { seg, seqLength, topology, sameLength } = ctx;
+  const partial = at === 'start' ? seg.partialStart : seg.partialEnd;
+  let ok: boolean;
+  switch (spelling.kind) {
+    case 'between':
+    case 'one-of':
+    case 'unknown':
+      ok = sameLength && !partial;
+      break;
+    case 'marker':
+      ok = spelling.mark === (at === 'start' ? '<' : '>') ? partial : sameLength && !partial;
+      break;
+    case 'off-record':
+      ok = at === 'start' ? seg.start === 0 : seg.end === seqLength;
+      ok = ok && topology === 'linear' && partial && ctx.w.numbered;
+      break;
+    case 'negative':
+      ok =
+        topology === 'circular' &&
+        ctx.w.numbered &&
+        sameLength &&
+        !partial &&
+        (at === 'start' || seqLength - seg.end === spelling.offsets[0]);
+      break;
+  }
+  return ok ? spelling : undefined;
+}
+
+/** One end as spelled; `n` is the plain 1-based coordinate the piece has there. */
+function spellEnd(spelling: EndSpelling, at: 'start' | 'end', n: number, ctx: LeafContext): string {
+  const { seg, seqLength } = ctx;
+  switch (spelling.kind) {
+    case 'marker':
+      return spelling.trailing ? `${n}${spelling.mark}` : `${spelling.mark}${n}`;
+    case 'off-record':
+      return coordinate(
+        at === 'start' ? 1 - spelling.offsets[0] : seqLength + spelling.offsets[0],
+        ctx.w,
+      );
+    case 'negative':
+      return coordinate((at === 'start' ? seg.start + 1 : seg.end) - seqLength, ctx.w);
+    case 'between':
+    case 'one-of':
+    case 'unknown':
+      return spell(
+        spelling,
+        spelling.offsets.map((o) =>
+          wrapPosition(at === 'start' ? seg.start + 1 + o : seg.end - o, seqLength),
+        ),
+      );
+  }
+}
+
+/**
+ * A segment leaf's pieces: the segment as `formatSegment` writes it, with
+ * each end spelled as read while `usable` says the spelling still holds. A
+ * position spelled as a whole (`(5.10)`) is written so while the segment has
+ * its read length, no `<`/`>` and does not cross the origin.
+ */
+function formatLeaf(leaf: SegmentLeaf, seg: Segment, w: Writing): string[] {
+  const { seqLength, topology } = w;
   const plain = formatSegment(seg, seqLength, topology);
-  if (seg.kind !== 'range' || leaf.length !== seg.end - seg.start) return plain;
+  if (seg.kind !== 'range') return plain;
+  const ctx: LeafContext = {
+    seg,
+    seqLength,
+    topology,
+    sameLength: leaf.length === seg.end - seg.start,
+    w,
+  };
   if (leaf.whole !== undefined) {
-    if (seg.partialStart || seg.partialEnd || plain.length !== 1) return plain;
+    if (!ctx.sameLength || seg.partialStart || seg.partialEnd || plain.length !== 1) return plain;
     const values = leaf.whole.offsets.map((o) => wrapPosition(seg.start + 1 + o, seqLength));
     return [spell(leaf.whole, values)];
   }
-  const start = seg.partialStart ? undefined : leaf.start;
-  const end = seg.partialEnd ? undefined : leaf.end;
-  if (start === undefined && end === undefined) return plain;
   const pieces = rangePieces(seg, seqLength);
+  const wraps = pieces.length > 1;
+  let start = usable(leaf.start, 'start', ctx);
+  let end = usable(leaf.end, 'end', ctx);
+  // A negative start alone is a range across the origin written as one; with
+  // a negative end it is a range that stops before the origin.
+  const negative =
+    start?.kind === 'negative' &&
+    (leaf.end?.kind === 'negative' ? end?.kind === 'negative' && !wraps : wraps);
+  if (!negative) {
+    if (start?.kind === 'negative') start = undefined;
+    if (end?.kind === 'negative') end = undefined;
+  }
+  if (start === undefined && end === undefined) return plain;
+  if (negative && start !== undefined) {
+    const last = wraps ? seg.end - seqLength : seg.end;
+    const to =
+      end === undefined ? `${seg.partialEnd ? '>' : ''}${last}` : spellEnd(end, 'end', last, ctx);
+    return [`${spellEnd(start, 'start', seg.start + 1, ctx)}..${to}`];
+  }
+  if (
+    seg.single === true &&
+    seg.end - seg.start === 1 &&
+    (start === undefined) !== (end === undefined)
+  ) {
+    // `5>` and `5<`: one base with its partial mark written after it.
+    const mark = start ?? end;
+    const own = start === undefined ? '>' : '<';
+    if (mark?.kind === 'marker' && mark.trailing && mark.mark === own) return [`${seg.end}${own}`];
+  }
   return pieces.map((piece, i) => {
     const first = i === 0;
     const last = i === pieces.length - 1;
     const from =
-      first && start !== undefined
-        ? spell(
-            start,
-            start.offsets.map((o) => wrapPosition(seg.start + 1 + o, seqLength)),
-          )
-        : null;
-    const to =
-      last && end !== undefined
-        ? spell(
-            end,
-            end.offsets.map((o) => wrapPosition(seg.end - o, seqLength)),
-          )
-        : null;
+      first && start !== undefined ? spellEnd(start, 'start', piece.start + 1, ctx) : null;
+    const to = last && end !== undefined ? spellEnd(end, 'end', piece.end, ctx) : null;
     if (from === null && to === null) return plain[i] ?? '';
     const a = from ?? `${first && seg.partialStart ? '<' : ''}${piece.start + 1}`;
     const b = to ?? `${last && seg.partialEnd ? '>' : ''}${piece.end}`;
@@ -811,28 +1155,58 @@ function formatLeaf(
 }
 
 /** A layout node's items: one, or a leaf's two pieces when its segment wraps the origin. */
-function formatNode(
-  node: LayoutNode,
-  segments: readonly Segment[],
-  seqLength: number,
-  topology: Topology,
-): string[] {
+function formatNode(node: LayoutNode, w: Writing): string[] {
   switch (node.kind) {
     case 'segment': {
-      const seg = segments[node.index];
-      return seg === undefined ? [] : formatLeaf(node, seg, seqLength, topology);
+      const seg = w.segments[node.index];
+      return seg === undefined ? [] : formatLeaf(node, seg, w);
     }
     case 'verbatim':
       return [node.text];
+    case 'off-record':
+      return [
+        node.side === 'before'
+          ? `${coordinate(1 - node.far, w)}..${coordinate(1 - node.near, w)}`
+          : `${w.seqLength + node.near}..${w.seqLength + node.far}`,
+      ];
     case 'complement': {
-      const inner = formatNode(node.inner, segments, seqLength, topology);
+      const inner = formatNode(node.inner, w);
       return [`complement(${inner.length === 1 ? (inner[0] ?? '') : `join(${inner.join(',')})`})`];
     }
     case 'list': {
-      const items = node.parts.flatMap((p) => formatNode(p, segments, seqLength, topology));
+      const items = node.parts.flatMap((p) => formatNode(p, w));
       return [`${node.operator}(${items.join(',')})`];
     }
   }
+}
+
+/**
+ * The layout's text, or null when it does not describe the feature on this
+ * sequence: it does not fit the segments, or it has a piece off the record
+ * that cannot be written here.
+ *
+ * A zero, and on a linear sequence a position past the last base, are read
+ * as coordinates only in a location that has a negative one
+ * (`placeOffRecord`). So the layout is written once with everything it can
+ * spell, and if no negative number came out, again with none of that: ends
+ * that ran off the record or back across the origin written from the
+ * segments, and no layout at all where a whole piece lay off the record.
+ */
+function formatLayout(
+  feature: FeatureLocation,
+  seqLength: number,
+  topology: Topology,
+): string[] | null {
+  const layout = feature.layout;
+  if (layout === undefined || !layoutFits(layout, feature)) return null;
+  const pieces = someLayoutNode(layout.root, (n) => n.kind === 'off-record');
+  // A piece off the record is one only while the record has ends.
+  if (pieces && topology !== 'linear') return null;
+  const seen = { negative: false };
+  const w = { segments: feature.segments, seqLength, topology, seen };
+  const items = formatNode(layout.root, { ...w, numbered: true });
+  if (seen.negative || !hasChunkNumbering(layout)) return items;
+  return pieces ? null : formatNode(layout.root, { ...w, numbered: false });
 }
 
 /**
@@ -848,8 +1222,8 @@ export function formatLocation(
   topology: Topology,
 ): string {
   const operator = feature.joining === 'order' ? 'order' : 'join';
-  if (feature.layout !== undefined && layoutFits(feature.layout, feature)) {
-    const items = formatNode(feature.layout.root, feature.segments, seqLength, topology);
+  const items = formatLayout(feature, seqLength, topology);
+  if (items !== null) {
     return items.length === 1 ? (items[0] ?? '') : `${operator}(${items.join(',')})`;
   }
   const pieces = feature.segments.flatMap((seg) => formatSegment(seg, seqLength, topology));

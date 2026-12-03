@@ -1,7 +1,7 @@
 import { type Topology } from '../range';
 import { type Feature, type Qualifier } from './feature';
 import { type FeatureLocation, LocationError, formatLocation, parseLocation } from './location';
-import { isApproximate } from './layout';
+import { isApproximate, leavingRecord } from './layout';
 import { type Segment, segmentLength, shiftSegmentBy } from './segment';
 
 /**
@@ -181,7 +181,8 @@ export function eachSegment(
 /**
  * A feature moved `offset` bases along, qualifier locations included: from
  * fragment coordinates into a document's, for one. Nothing is lost on a
- * shift, so this never drops the feature.
+ * shift, so this never drops the feature. It lands on another sequence, so
+ * a layout that measured from its own record's ends is left behind (#477).
  */
 export function shiftFeature(
   feature: Feature,
@@ -189,12 +190,12 @@ export function shiftFeature(
   from: SequenceSpace,
   to: SequenceSpace,
 ): Feature {
-  return (
+  return leavingRecord(
     moveFeature(
       feature,
       from,
       to,
       eachSegment((seg) => shiftSegmentBy(seg, offset)),
-    ) ?? feature
+    ) ?? feature,
   );
 }

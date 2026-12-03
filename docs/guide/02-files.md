@@ -167,6 +167,24 @@ GenPept file and a share link:
   one base somewhere in a range. It is drawn as the whole range, with a
   warning, so its length and its bases are those of the range, not of the
   one base.
+- A `<` or `>` in one of the places old files put them. `<` reads "before
+  this base" and `>` "after it", and a mark written after its number means
+  what it means before it. So `5..12>` is `5..>12` and `5<..12` is `<5..12`:
+  ordinary partial ends, written back with the mark where the file had it.
+  `5..<12`, `>5..12` and `5>..12` say an end lies somewhere inside the
+  written range: the feature is drawn from 5 to 12 and is not marked partial
+  at that end, and it opens with a warning that says so.
+- Coordinates off a linear sequence, as in a chunk cut from a longer record
+  and numbered from the chunk's first base (`complement(-4163..7373)` on
+  5,001 bases). A negative number counts back from base 1, so 0 is the base
+  just before the sequence. Only the part on the sequence is drawn, marked
+  partial where the feature runs off it, with a warning; an exon that lies
+  wholly off it (`join(-27..-26,-5..8)`) is not drawn. In a location with a
+  negative coordinate, one past the last base is read the same way.
+- Negative coordinates on a circular sequence (`-4..7`). Nothing is off a
+  circle, so they count back across the origin: on 100 bases `-4..7` is bases
+  96 to 100 and then 1 to 7, the same feature as `join(96..100,1..7)`. It
+  opens with a warning that says so.
 
 These follow the feature when it moves: an insertion upstream writes
 `bond(26)` for what was `bond(24)`, and reversing the sequence turns each part
@@ -178,10 +196,32 @@ location plainly from what is drawn instead, and a
 piece cut out of such a feature is written plainly too. In the feature editor
 the location shows as read; typing a new one replaces it.
 
+Coordinates off the sequence are measured from its ends, so they hold only
+while those are the ends they were measured from. Bases added or removed
+inside the sequence leave them as they were (a position past the last base
+moves with the length). Once the feature no longer reaches the end it ran off
+(bases put in before `-41..73`, say), that end is written plainly, as
+`<3..75`. Closing the sequence into a circle writes only the parts on it, and
+so does a feature that leaves the document: an extracted region, a copied
+selection and a cloning product carry the drawn part, marked partial, and not
+the coordinates. Reversing the sequence turns `-41..73` into a feature that
+runs past the last base; that is written as its drawn part (`328..>400`)
+unless the location still has a negative coordinate, since a position past
+the end is read as one only beside a negative number. Reversing it again
+gives `-41..73` back. On a circular sequence a negative start is written
+while the feature still crosses the origin, wherever the origin is moved to;
+clear of the origin, resized or opened into a line it is written with
+ordinary numbers.
+
 A feature whose location uses syntax PlasmidPop cannot represent is
 skipped, with a warning that names the syntax and the line: a location with
-no known position at all (`?..?`), a `one-of(...)` of ranges, a `<` or `>` in
-the wrong place (`5..<12`), and negative coordinates. When more than five
+no known position at all (`?..?`), a `one-of(...)` of ranges, a `<` or `>`
+beside anything but a plain end of a range (`5.12>`, `<5>..12`), a location
+that lies wholly off the sequence (`-50..-10`), and a negative coordinate
+anywhere but at an end of a plain range (`-5` alone). A zero or a position
+past the last base in a location with no negative coordinate (`0..5`,
+`5..101` on 100 bases) is outside the sequence, and that feature is skipped
+too. When more than five
 features of one kind are skipped, the first five get a warning each and one
 more says how many were left out. A location is never read as something else:
 the feature is dropped rather than moved.
@@ -566,7 +606,7 @@ The dot after the document name means it has changed since the last download.
 #### Features that are not written as they were read
 
 A feature skipped at open (see [Formats](#formats): a location in syntax
-PlasmidPop cannot represent, such as negative coordinates or `5..<12`) is not
+PlasmidPop cannot represent, such as `?..?` or `5.12>`) is not
 in the document, so it is not in the download. When
 you download a GenBank file from a document that was opened with one, a notice
 says so after the save: `Saved. 1 feature can't be written exactly as read:
@@ -577,8 +617,9 @@ FASTA), gets no notice. The notice comes from what was read when the file was
 opened, and a document opened again from this browser's storage does not
 have it. Everything kept as read is written exactly and is not in it:
 trans-spliced features, remote and `gap(...)` parts, features with no part on
-this sequence, unknown ends and uncertain positions, and a `join(...)` nested
-in an `order(...)`.
+this sequence, unknown ends and uncertain positions, a `join(...)` nested
+in an `order(...)`, a `<` or `>` in an old place, and coordinates off the
+sequence.
 
 ### Downloading in Firefox and Safari
 
@@ -646,7 +687,8 @@ a sequencing read, partial-end marks (`<` and `>`), locations between two
 bases, `order(...)` locations (written as joined), locations kept as read
 that SnapGene cannot hold (`bond(...)`, remote or `gap(...)` parts,
 trans-splicing, uncertain or unknown ends, a single uncertain position, a
-`join(...)` nested in an `order(...)`:
+`join(...)` nested in an `order(...)`, a `<` or `>` in an old place, zero or
+negative coordinates:
 written as their parts on this sequence), features with no part on this
 sequence (not written), the
 record of what a
