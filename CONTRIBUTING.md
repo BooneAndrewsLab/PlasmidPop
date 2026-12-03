@@ -67,6 +67,11 @@ npm run dev
 - Do not copy code from other editors without checking its licence. Bundle only
   data that may be redistributed (see [DATA-LICENSES.md](./DATA-LICENSES.md)).
 - Formatting is Prettier (`npm run format`); lint is ESLint (`npm run lint`).
+- The built page carries a Content-Security-Policy (`src/pwa/csp.ts`,
+  [design note 163](./docs/design/163-content-security-policy.md)). A new
+  third-party host, inline script or style, font or frame needs the policy
+  changed, and a look at `npm run build && npm run preview` in a browser: the
+  dev server has no policy, so it will not show the breakage.
 
 ## Licence
 

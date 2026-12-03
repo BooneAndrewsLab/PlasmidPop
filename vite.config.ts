@@ -21,6 +21,8 @@ import {
   tutorialUrls,
   type SampleFile,
 } from './src/app/help/staticTutorials.ts';
+import { PROTOCOL_STYLE } from './src/core/cloning/protocolStyle.ts';
+import { matomoOrigin, withCsp } from './src/pwa/csp.ts';
 import { handleShareTarget, isShareTargetRequest } from './src/pwa/shareTarget.ts';
 import { MUTATION_SKIP } from './scripts/mutationTools.mjs';
 import { fillValidationMarker, validationMarkdown } from './scripts/validationTools.mjs';
@@ -184,6 +186,30 @@ function staticGuide(): Plugin {
   };
 }
 
+/**
+ * The Content-Security-Policy of the app's page (item 163, #473), as a meta
+ * tag in the built `index.html`. Build only: the dev server injects inline
+ * scripts and styles of its own (React refresh, CSS hot reload) that no
+ * fixed policy could name. It runs after every other HTML transform because
+ * the inline script and style are allowed by hash. The tracker's origin comes
+ * from the same `VITE_MATOMO_*` values the bundle reads (`config.env`: the
+ * environment and any .env file); unset, the policy names no tracker.
+ */
+function contentSecurityPolicy(): Plugin {
+  let matomo: string | null = null;
+  return {
+    name: 'plasmidpop-csp',
+    apply: 'build',
+    configResolved(config) {
+      matomo = matomoOrigin(config.env);
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html) => withCsp(html, { matomo, extraStyles: [PROTOCOL_STYLE] }),
+    },
+  };
+}
+
 export default defineConfig({
   base,
   define: {
@@ -314,6 +340,8 @@ export default defineConfig({
         ],
       },
     }),
+    // Last, so that it hashes the page as the other plugins leave it.
+    contentSecurityPolicy(),
   ],
   resolve: {
     alias: {

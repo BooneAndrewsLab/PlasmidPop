@@ -8,6 +8,7 @@ import {
   type ProtocolStep,
 } from './protocol';
 import { type Route, type RouteStage } from './route';
+import { PROTOCOL_STYLE } from './protocolStyle';
 
 /** A protocol written out as a page, as Markdown or as one self-contained HTML file (#215). */
 
@@ -345,9 +346,7 @@ function htmlOf(title: string, page: readonly Block[]): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1b1b1b}
-table{border-collapse:collapse;margin:.5rem 0 1rem}th,td{border:1px solid #bbb;padding:.25rem .6rem;text-align:left;vertical-align:top}
-td:nth-child(2){font-family:ui-monospace,monospace;word-break:break-all}h2{margin-top:2rem;border-bottom:1px solid #bbb}</style>
+<style>${PROTOCOL_STYLE}</style>
 </head><body>
 ${body.join('\n')}
 </body></html>
