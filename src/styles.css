@@ -2137,11 +2137,20 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* safe: when the content is taller than the screen, start at its top
-     rather than centring it past the top edge, out of scroll reach. */
-  justify-content: safe center;
   padding: 24px 16px;
   overflow: auto;
+}
+
+/* Centre vertically with auto margins, not `justify-content: safe center`:
+   when the content is taller than the screen they collapse to zero, so it
+   starts at its top and scrolls. Safari centred it regardless, putting the top
+   past the edge, out of scroll reach (seen on a small MacBook screen). */
+.empty > :first-child {
+  margin-top: auto;
+}
+
+.empty > :last-child {
+  margin-bottom: auto;
 }
 
 .empty--opening {
@@ -2853,11 +2862,29 @@ button {
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
   z-index: 10;
   /* useMenu caps the height when the list would run off the window. */
   overflow-y: auto;
+  /* Scroll shadows: macOS browsers hide the scrollbar until you scroll, so a
+     cut-off menu shows no sign of more. The two shadows are fixed to the edges
+     and the two covers scroll with the content, hiding a shadow at the end. */
+  background:
+    linear-gradient(var(--surface) 30%, transparent) center top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--surface) 70%) center bottom / 100% 24px no-repeat local,
+    radial-gradient(
+        farthest-side at 50% 0,
+        color-mix(in srgb, var(--ink) 30%, transparent),
+        transparent
+      )
+      center top / 100% 14px no-repeat scroll,
+    radial-gradient(
+        farthest-side at 50% 100%,
+        color-mix(in srgb, var(--ink) 30%, transparent),
+        transparent
+      )
+      center bottom / 100% 14px no-repeat scroll,
+    var(--surface);
 }
 
 /* For a trigger at the left of its row: the list opens under its left edge. */
@@ -3087,14 +3114,17 @@ button {
   inset: 0;
   z-index: 20;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 16px;
+  /* A dialog taller than the screen scrolls here. The auto margin on .dialog
+     centres it when it fits; `align-items: center` would instead push its top
+     past the edge, out of reach (seen on a small MacBook screen). */
+  overflow: auto;
   background: rgba(0, 0, 0, 0.4);
 }
 
 .dialog {
   width: 100%;
+  margin: auto;
   max-width: 26rem;
   padding: 20px 22px;
   border: 1px solid var(--line);
@@ -6246,6 +6276,26 @@ button {
   flex-wrap: wrap;
   gap: 8px 14px;
   margin-bottom: 10px;
+}
+
+/* The dialog never outgrows the screen: the preview takes the height left over
+   and scrolls on its own, so there is no second scrollbar on the backdrop. */
+.dialog--fit {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+}
+
+.dialog--fit > .dialog__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dialog--fit .protocol__preview {
+  flex: 1 1 32rem;
+  min-height: 8rem;
 }
 
 .protocol__preview {

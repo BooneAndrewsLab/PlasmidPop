@@ -150,7 +150,7 @@ export function ProtocolDialog({
   return (
     <div className="dialog-backdrop">
       <div
-        className="dialog dialog--wide"
+        className="dialog dialog--wide dialog--fit"
         role="dialog"
         aria-modal="true"
         aria-labelledby="protocol-title"
