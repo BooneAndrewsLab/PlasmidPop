@@ -385,3 +385,5 @@ the Bench, item 49). The rest stand.
 159. [Search findings: site name, sitemap status, open options](159-seo-findings.md)
 
 160. [Secondary PCR products from partial annealing sites](160-secondary-products.md)
+
+161. [Location layouts: bond, remote, gap, trans-splicing and uncertain ends kept as read](161-location-layout.md)
