@@ -123,8 +123,10 @@ Four of the "not yet" list above, built for 1.6.
   so a GenBank attachment opens from a phone's mail app. The manifest's
   `share_target` POSTs `multipart/form-data` to `share-target` under the
   base path, with one `files` field accepting every extension `openFile`
-  reads and their MIME types — plus `text/plain`, `application/octet-stream`
-  and gzip, because that is how mail apps label a `.gb` as often as not; the
+  reads, plus `text/plain`, `application/octet-stream` and gzip as MIME
+  types (never the `chemical/seq-*` ones, which Chrome rejects as invalid
+  and logs, #493; the lists live in `src/pwa/manifestAccept.ts`, with a
+  test), because that is how mail apps label a `.gb` as often as not; the
   app decides by name and content, as File ▸ Open does. A static site cannot
   take a POST, so the **service worker** does, and it stays on the device:
   it stashes the files in Cache Storage (`plasmidpop-share-target`, one

@@ -23,6 +23,7 @@ import {
 } from './src/app/help/staticTutorials.ts';
 import { PROTOCOL_STYLE } from './src/core/cloning/protocolStyle.ts';
 import { matomoOrigin, withCsp } from './src/pwa/csp.ts';
+import { FILE_HANDLER_ACCEPT, SHARE_TARGET_ACCEPT } from './src/pwa/manifestAccept.ts';
 import { handleShareTarget, isShareTargetRequest } from './src/pwa/shareTarget.ts';
 import { MUTATION_SKIP } from './scripts/mutationTools.mjs';
 import { fillValidationMarker, validationMarkdown } from './scripts/validationTools.mjs';
@@ -265,36 +266,7 @@ export default defineConfig({
             files: [
               {
                 name: 'files',
-                accept: [
-                  'chemical/seq-na-genbank',
-                  'chemical/seq-na-fasta',
-                  'application/vnd.snapgene',
-                  'text/plain',
-                  'application/octet-stream',
-                  'application/gzip',
-                  'application/x-gzip',
-                  '.gb',
-                  '.gbk',
-                  '.genbank',
-                  '.gbff',
-                  '.gp',
-                  '.gpff',
-                  '.ape',
-                  '.fa',
-                  '.fasta',
-                  '.fna',
-                  '.faa',
-                  '.seq',
-                  '.txt',
-                  '.dna',
-                  '.prot',
-                  '.rna',
-                  '.ab1',
-                  '.abi',
-                  '.fastq',
-                  '.fq',
-                  '.gz',
-                ],
+                accept: SHARE_TARGET_ACCEPT,
               },
             ],
           },
@@ -302,13 +274,7 @@ export default defineConfig({
         file_handlers: [
           {
             action: base,
-            accept: {
-              'chemical/seq-na-genbank': ['.gb', '.gbk', '.genbank', '.gbff', '.ape'],
-              'chemical/seq-aa-genpept': ['.gp', '.gpff'],
-              'chemical/seq-na-fasta': ['.fa', '.fasta', '.fna', '.seq'],
-              'chemical/seq-aa-fasta': ['.faa'],
-              'application/vnd.snapgene': ['.dna', '.prot', '.rna'],
-            },
+            accept: FILE_HANDLER_ACCEPT,
           },
         ],
       },

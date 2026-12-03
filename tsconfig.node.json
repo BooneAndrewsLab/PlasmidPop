@@ -16,6 +16,7 @@
     "scripts/*.mjs",
     "src/pwa/shareTarget.ts",
     "src/pwa/csp.ts",
+    "src/pwa/manifestAccept.ts",
     "src/core/cloning/protocolStyle.ts",
     "src/app/help/guideIndex.ts",
     "src/app/help/guideSearch.ts",
