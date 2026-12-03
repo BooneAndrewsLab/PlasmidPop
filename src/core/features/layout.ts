@@ -160,12 +160,16 @@ function isGap(node: LayoutNode): boolean {
   return node.kind === 'verbatim' && node.text.startsWith('gap(');
 }
 
-/** `node` complemented, cancelling a double complement and turning a complemented join round. */
+/**
+ * `node` complemented, cancelling a double complement and turning a
+ * complemented join or order round: the complement of pieces listed in
+ * order is their complements listed the other way.
+ */
 function complementOf(node: LayoutNode): LayoutNode {
   if (node.kind === 'complement') return node.inner;
   if (
     node.kind === 'list' &&
-    node.operator === 'join' &&
+    (node.operator === 'join' || node.operator === 'order') &&
     node.parts.length > 0 &&
     node.parts.some((p) => p.kind === 'complement') &&
     node.parts.every((p) => p.kind === 'complement' || isGap(p))
@@ -174,7 +178,7 @@ function complementOf(node: LayoutNode): LayoutNode {
     // a gap has no strand.
     return {
       kind: 'list',
-      operator: 'join',
+      operator: node.operator,
       parts: node.parts.map((p) => (p.kind === 'complement' ? p.inner : p)).reverse(),
     };
   }

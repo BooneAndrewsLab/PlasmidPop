@@ -1144,7 +1144,7 @@ describe('writer: exact bytes, packets and layout (mutation)', () => {
       const bond = parseLocation('bond(3,21)', seq.length, 'circular');
       const remote = parseLocation('join(3..12,AB1.1:1..5)', seq.length, 'circular');
       expect(losses(make([mk(bond), mk(remote)]))).toEqual([
-        '2 feature(s) whose location SnapGene cannot hold (bond(…), remote or gap parts, trans-splicing, uncertain or unknown ends, a single uncertain position) are written as their parts on this sequence.',
+        '2 feature(s) whose location SnapGene cannot hold (bond(…), remote or gap parts, trans-splicing, uncertain or unknown ends, a single uncertain position, nested join and order) are written as their parts on this sequence.',
       ]);
       // A layout that no longer fits is not one: the segments say it all.
       expect(losses(make([mk({ ...remote, strand: 'reverse' })]))).toEqual([]);

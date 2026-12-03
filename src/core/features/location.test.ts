@@ -85,15 +85,58 @@ describe('parseLocation', () => {
     expect(round.segments[1]).toMatchObject({ start: 94, end: 103 });
   });
 
-  it('flattens a list of the other kind nested inside, and says so', () => {
+  it('handles a list of the other kind nested inside as the outer one, and says so (#478)', () => {
     const inner = parseLocation('order(join(1..3,7..9),20..22)', L, 'linear');
-    expect(inner).toMatchObject({ joining: 'order', segments: [{}, {}, {}] });
-    expect(inner.warnings[0]).toMatch(/join\(\.\.\.\) inside order/);
+    expect(segs('order(join(1..3,7..9),20..22)')).toEqual({
+      strand: 'forward',
+      segments: [
+        [0, 3, '', ''],
+        [6, 9, '', ''],
+        [19, 22, '', ''],
+      ],
+      warnings: ['join(...) inside order(...): handled as one order(...), saved as read'],
+    });
+    expect(inner.joining).toBe('order');
+    // The layout keeps the nesting, so it is written as read.
+    expect(formatLocation(inner, L, 'linear')).toBe('order(join(1..3,7..9),20..22)');
     const outer = parseLocation('join(order(1..3,7..9),20..22)', L, 'linear');
     expect(outer.joining).toBeUndefined();
-    expect(outer.warnings[0]).toMatch(/order\(\.\.\.\) inside join/);
-    // The same kind nested is no loss.
-    expect(parseLocation('join(join(1..3,7..9),20..22)', L, 'linear').warnings).toEqual([]);
+    expect(outer.segments).toHaveLength(3);
+    expect(outer.warnings).toEqual([
+      'order(...) inside join(...): handled as one join(...), saved as read',
+    ]);
+    expect(formatLocation(outer, L, 'linear')).toBe('join(order(1..3,7..9),20..22)');
+    expect(outer.warnings.every(isKeptAsReadWarning)).toBe(true);
+    // The same kind nested is no loss, and has no layout.
+    const same = parseLocation('join(join(1..3,7..9),20..22)', L, 'linear');
+    expect(same.warnings).toEqual([]);
+    expect(same.layout).toBeUndefined();
+  });
+
+  it('still flattens a nesting whose pieces merge across the origin (#478)', () => {
+    // 95..100 and 1..3 are one segment on a circle, as they always were; the
+    // two lie in different lists, which no layout can write back from one
+    // segment, so the nesting is not kept.
+    const split = parseLocation('order(join(50..60,95..100),1..3)', L, 'circular');
+    expect(split.segments).toEqual([rangeSegment(49, 60), rangeSegment(94, 103)]);
+    expect(split.layout).toBeUndefined();
+    expect(split.warnings).toEqual(['join(...) inside order(...) flattened into the order']);
+    expect(formatLocation(split, L, 'circular')).toBe('order(50..60,95..100,1..3)');
+    // Listed complemented, in transcript order: the same.
+    const turned = parseLocation(
+      'join(complement(order(1..3,95..100)),complement(50..60))',
+      L,
+      'circular',
+    );
+    expect(turned.layout).toBeUndefined();
+    expect(turned.warnings).toEqual(['order(...) inside join(...) treated as join(...)']);
+    // Merged inside one list, the nesting is kept.
+    const within = parseLocation('order(join(95..100,1..3),50..60)', L, 'circular');
+    expect(within.segments).toEqual([rangeSegment(94, 103), rangeSegment(49, 60)]);
+    expect(formatLocation(within, L, 'circular')).toBe('order(join(95..100,1..3),50..60)');
+    // On a linear sequence nothing merges.
+    const linear = parseLocation('order(join(50..60,95..100),1..3)', L, 'linear');
+    expect(formatLocation(linear, L, 'linear')).toBe('order(join(50..60,95..100),1..3)');
   });
 
   it('unrolls origin-spanning locations on circular sequences', () => {

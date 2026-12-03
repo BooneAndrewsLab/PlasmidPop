@@ -11,7 +11,7 @@ import {
   layoutForStrand,
 } from './layout';
 import { formatLocation, parseLocation } from './location';
-import { type Segment, rangeSegment, siteSegment } from './segment';
+import { type Segment, rangeSegment, shiftSegmentBy, siteSegment } from './segment';
 
 const L = 400;
 
@@ -53,6 +53,15 @@ describe('location layouts round-trip (item 161)', () => {
     'join(1..(5.9),30..one-of(38,40))',
     // a remote piece with an uncertain end of its own
     'join(1..5,X1.1:(1.4)..9)',
+    // a join inside an order and the reverse (#478)
+    'order(join(1..3,7..9),20..22)',
+    'join(order(1..3,7..9),20..22)',
+    'order(join(1..3,7..9),join(20..22,30..40))',
+    'order(5,join(<10..20,30..>40),50^51)',
+    'complement(order(join(1..3,7..9),20..22))',
+    'order(complement(join(1..3,7..9)),complement(20..22))',
+    'join(order(join(1..3,7..9),20..22),30..40)',
+    'order(join(1..3,AB1.1:3..9),20..22)',
     // unknown ends (#475)
     '1..?',
     '?..5',
@@ -274,6 +283,25 @@ describe('unknown ends and whole uncertain positions follow edits (#475)', () =>
   });
 });
 
+describe('a nested join or order follows edits (#478)', () => {
+  const nested = parseLocation('order(join(1..3,7..9),20..22)', L, 'linear');
+
+  it('moves with its segments', () => {
+    const moved = { ...nested, segments: nested.segments.map((s) => shiftSegmentBy(s, 10)) };
+    expect(formatLocation(moved, L, 'linear')).toBe('order(join(11..13,17..19),30..32)');
+  });
+
+  it('is written flat once a part is gone or the operator changed', () => {
+    const cut = { ...nested, segments: nested.segments.slice(1) };
+    expect(formatLocation(cut, L, 'linear')).toBe('order(7..9,20..22)');
+    const { joining: _joining, ...joined } = nested;
+    expect(formatLocation(joined, L, 'linear')).toBe('join(1..3,7..9,20..22)');
+    expect(formatLocation({ ...nested, strand: 'reverse' }, L, 'linear')).toBe(
+      'complement(order(1..3,7..9,20..22))',
+    );
+  });
+});
+
 describe('flipLayout', () => {
   function flipped(text: string): string {
     const p = parseLocation(text, L, 'linear');
@@ -309,6 +337,26 @@ describe('flipLayout', () => {
       const n = parseLocation(text, L, 'linear').segments.length;
       expect(flipLayout(flipLayout(layout, n), n)).toEqual(layout);
     }
+  });
+
+  it('turns a nested join or order over (#478)', () => {
+    expect(flipped('order(join(1..3,7..9),20..22)')).toBe(
+      'complement(order(379..381,join(392..394,398..400)))',
+    );
+    expect(flipped('complement(order(join(1..3,7..9),20..22))')).toBe(
+      'order(379..381,join(392..394,398..400))',
+    );
+    // Read back, the turned text is the turned feature.
+    expect(
+      parseLocation('complement(order(379..381,join(392..394,398..400)))', L, 'linear'),
+    ).toMatchObject({
+      strand: 'reverse',
+      joining: 'order',
+      segments: [rangeSegment(378, 381), rangeSegment(391, 394), rangeSegment(397, 400)],
+    });
+    const layout = parseLocation('order(join(1..3,7..9),20..22)', L, 'linear').layout;
+    if (layout === undefined) throw new Error('no layout');
+    expect(flipLayout(flipLayout(layout, 3), 3)).toEqual(layout);
   });
 
   it('complements local pieces where they stand and leaves remote ones', () => {

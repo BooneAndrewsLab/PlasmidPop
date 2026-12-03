@@ -125,10 +125,7 @@ header only; the `CONTIG` line is not kept.
 **GenBank** is the native format: sequence, topology, definition, accession,
 references, and every feature with its full location (`complement(...)`,
 `join(...)`, `order(...)`, partial ends, ranges that wrap the origin) and
-qualifiers. An `order(...)` stays one, through edits and back out to a file;
-the one location PlasmidPop cannot keep is one operator nested inside the
-other, such as a `join(...)` inside an `order(...)`, which is read as the
-outer one with a warning.
+qualifiers. An `order(...)` stays one, through edits and back out to a file.
 Some locations say more than a run of bases on one strand, and are kept
 exactly as the file wrote them, through edits and back out to a GenBank or
 GenPept file and a share link:
@@ -145,6 +142,14 @@ GenPept file and a share link:
   read.
 - An uncertain end, `(10.20)..30`, `10..(20.30)` or `one-of(1,5)..20`. The
   feature is drawn over its widest extent.
+- One operator nested inside the other, a `join(...)` inside an `order(...)`
+  or the reverse (`order(join(1..3,7..9),20..22)`). A feature has one operator
+  for all its pieces, so it is handled as the outer one, with a warning, and
+  saved as read. The one exception is on a circular sequence, when two pieces
+  from different lists meet across the origin and are one piece on the map
+  (`order(join(50..60,95..100),1..3)` on 100 bases): that location is read as
+  the outer operator alone and written so, with a warning that says it was
+  flattened.
 - An unknown end, `1..?` or `?..5`. Nobody knows where the feature ends, so
   only its known end is drawn, as one base (`(5.10)..?` is drawn as bases 5
   to 10). It opens with a warning that says so.
@@ -629,7 +634,8 @@ an empty note on a primer, base colours and sizes, the bases and qualities of
 a sequencing read, partial-end marks (`<` and `>`), locations between two
 bases, `order(...)` locations (written as joined), locations kept as read
 that SnapGene cannot hold (`bond(...)`, remote or `gap(...)` parts,
-trans-splicing, uncertain or unknown ends, a single uncertain position:
+trans-splicing, uncertain or unknown ends, a single uncertain position, a
+`join(...)` nested in an `order(...)`:
 written as their parts on this sequence), the
 record of what a
 molecule was made from, and the enzymes behind a fragment's ends. If there is

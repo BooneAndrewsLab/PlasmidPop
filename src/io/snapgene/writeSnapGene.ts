@@ -474,7 +474,7 @@ export function writeSnapGene(
     losses.push(`${ordered} feature(s) with order(…) locations are written as joined.`);
   if (laidOut > 0)
     losses.push(
-      `${laidOut} feature(s) whose location SnapGene cannot hold (bond(…), remote or gap parts, trans-splicing, uncertain or unknown ends, a single uncertain position) are written as their parts on this sequence.`,
+      `${laidOut} feature(s) whose location SnapGene cannot hold (bond(…), remote or gap parts, trans-splicing, uncertain or unknown ends, a single uncertain position, nested join and order) are written as their parts on this sequence.`,
     );
 
   const single = isSingleStranded(doc);

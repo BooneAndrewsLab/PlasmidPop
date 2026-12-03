@@ -359,6 +359,28 @@ interface FlatPart {
 interface Extras {
   verbatim: 'remote' | 'gap' | null;
   operator: boolean;
+  /** A join inside an order, or the reverse. */
+  nested: boolean;
+}
+
+/**
+ * The warning for a join nested in an order (or the reverse) that could not
+ * be kept, and the one for the same location when its layout keeps it (#478).
+ */
+const NESTED_WARNINGS = {
+  order: {
+    flattened: 'join(...) inside order(...) flattened into the order',
+    kept: 'join(...) inside order(...): handled as one order(...), saved as read',
+  },
+  join: {
+    flattened: 'order(...) inside join(...) treated as join(...)',
+    kept: 'order(...) inside join(...): handled as one join(...), saved as read',
+  },
+} as const;
+
+function keptNestedWarning(warning: string): string {
+  for (const w of Object.values(NESTED_WARNINGS)) if (warning === w.flattened) return w.kept;
+  return warning;
 }
 
 function isJoinOrOrder(node: LocNode): boolean {
@@ -370,7 +392,8 @@ function isJoinOrOrder(node: LocNode): boolean {
  * location is made of (under any outer `complement`), whose operator becomes
  * the feature's `joining`; a join or order of the other kind nested inside it
  * cannot be kept in the segments, since a feature has one operator for all of
- * them, and is flattened into it with a warning.
+ * them, and is flattened into it with a warning. The layout keeps the nesting
+ * for writing where it can (`parseLocation`).
  */
 function flatten(
   node: LocNode,
@@ -392,12 +415,10 @@ function flatten(
         top.kind === 'list' &&
         isJoinOrOrder(top) &&
         top.operator !== node.operator
-      )
-        warnings.push(
-          top.operator === 'order'
-            ? 'join(...) inside order(...) flattened into the order'
-            : 'order(...) inside join(...) treated as join(...)',
-        );
+      ) {
+        extras.nested = true;
+        warnings.push(NESTED_WARNINGS[top.operator === 'order' ? 'order' : 'join'].flattened);
+      }
       for (const part of node.parts) flatten(part, complemented, node, top, out, warnings, extras);
       return;
     case 'verbatim':
@@ -548,9 +569,9 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
   } catch (e) {
     throw e instanceof LocationError ? classifyFailure(text, e) : e;
   }
-  const warnings: string[] = [];
+  let warnings: string[] = [];
   const parts: FlatPart[] = [];
-  const extras: Extras = { verbatim: null, operator: false };
+  const extras: Extras = { verbatim: null, operator: false, nested: false };
   let strand: Strand = 'forward';
   let reverseOrder = false;
   let mixed = false;
@@ -586,7 +607,9 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
     warnings.push(UNCERTAIN_POSITION_WARNING);
   }
 
-  const laidOut =
+  // What only a layout can write. A nested join or order alone is one more
+  // such thing (#478), decided below.
+  const needsLayout =
     extras.verbatim !== null || extras.operator || mixed || parts.some((p) => isSpelled(p.node));
   const n = parts.length;
   const ordered = reverseOrder ? [...parts].reverse() : parts;
@@ -594,7 +617,6 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
   // With a layout, only two plain parts of one join or order merge, so the
   // merged segment is written back as the same two pieces in the same list.
   const mayMerge = (k: number): boolean => {
-    if (!laidOut) return true;
     // Reversed, two parts of one list would come back written the other way round.
     if (reverseOrder) return false;
     const a = ordered[k - 1];
@@ -610,10 +632,24 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
       !isSpelled(b.node)
     );
   };
-  const merged =
+  const mergedWith = (may: (k: number) => boolean): { segments: Segment[]; into: number[] } =>
     topology === 'circular'
-      ? mergeOriginSpanning(raw, seqLength, mayMerge)
+      ? mergeOriginSpanning(raw, seqLength, may)
       : { segments: raw, into: raw.map((_, k) => k) };
+  let laidOut = needsLayout || extras.nested;
+  let merged = mergedWith(laidOut ? mayMerge : () => true);
+  if (extras.nested && !needsLayout) {
+    // This location parsed before layouts kept nesting, and must give the
+    // same segments now. Where they merged two pieces across the origin that
+    // a layout could not write back as listed, there is no layout and the
+    // nesting is flattened, as it was.
+    const flat = mergedWith(() => true);
+    if (flat.segments.length !== merged.segments.length) {
+      laidOut = false;
+      merged = flat;
+    }
+  }
+  if (laidOut && extras.nested) warnings = warnings.map(keptNestedWarning);
   const segments = merged.segments;
   const joining: SegmentJoining | undefined =
     (top.kind === 'list' && top.operator === 'order') || extras.operator ? 'order' : undefined;

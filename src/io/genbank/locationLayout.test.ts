@@ -289,3 +289,64 @@ describe('unknown ends and whole uncertain positions kept as read (#475)', () =>
     expect(locations(writeGenBank(piece))[0]).toBe('misc_feature <1..4');
   });
 });
+
+const NESTED_FEATURES = [
+  '     misc_feature    order(join(1..3,7..9),20..22)',
+  '     misc_feature    join(order(30..33,36..39),42..45)',
+  '     misc_feature    complement(order(join(48..50,52..54),58..60))',
+];
+
+const NESTED = [
+  'LOCUS       N                         60 bp    DNA     linear   SYN 01-JAN-2000',
+  'FEATURES             Location/Qualifiers',
+  ...NESTED_FEATURES,
+  'ORIGIN',
+  '        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt',
+  '//',
+  '',
+].join('\n');
+
+describe('a join inside an order, and the reverse, kept as read (#478)', () => {
+  it('reads the same features as before and writes the nesting back', () => {
+    const result = parseGenBank(NESTED);
+    expect(result.warnings.map((w) => w.message)).toEqual([
+      'misc_feature at order(join(1..3,7..9),20..22): join(...) inside order(...): handled as one order(...), saved as read',
+      'misc_feature at join(order(30..33,36..39),42..45): order(...) inside join(...): handled as one join(...), saved as read',
+      expect.stringMatching(/^misc_feature at complement\(order.*saved as read$/),
+    ]);
+    const doc = only(NESTED);
+    expect(doc.features.all().map((f) => [f.strand, f.joining, f.segments.length])).toEqual([
+      ['forward', 'order', 3],
+      ['forward', undefined, 3],
+      ['reverse', 'order', 3],
+    ]);
+    const written = writeGenBank(doc);
+    expect(locations(written)).toEqual(locations(NESTED_FEATURES.join('\n')));
+    expect(writeGenBank(only(written))).toBe(written);
+  });
+
+  it('follows an edit upstream and is written flat once a part is deleted', () => {
+    expect(locations(writeGenBank(only(NESTED).insert(0, 'TT')))).toEqual([
+      'misc_feature order(join(3..5,9..11),22..24)',
+      'misc_feature join(order(32..35,38..41),44..47)',
+      'misc_feature complement(order(join(50..52,54..56),60..62))',
+    ]);
+    const cut = only(NESTED).delete({ start: 0, end: 3 });
+    expect(locations(writeGenBank(cut))[0]).toBe('misc_feature order(4..6,17..19)');
+  });
+
+  it('turns over with the sequence, reads back as the turned feature, and turns back', () => {
+    const turned = only(NESTED).reverseComplement();
+    const written = writeGenBank(turned);
+    expect(locations(written)).toEqual([
+      'misc_feature complement(order(39..41,join(52..54,58..60)))',
+      'misc_feature complement(join(16..19,order(22..25,28..31)))',
+      'misc_feature order(1..3,join(7..9,11..13))',
+    ]);
+    const reread = only(written);
+    expect(reread.features.all().map((f) => [f.strand, f.joining, f.segments])).toEqual(
+      turned.features.all().map((f) => [f.strand, f.joining, f.segments]),
+    );
+    expect(writeGenBank(turned.reverseComplement())).toBe(writeGenBank(only(NESTED)));
+  });
+});
