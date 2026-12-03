@@ -6,7 +6,7 @@ import {
   type SeqDocument,
   type Strand,
   LocationError,
-  MIXED_STRAND_WARNING,
+  isKeptAsReadWarning,
   formatLocation,
   hasTool,
   layoutFits,
@@ -147,9 +147,10 @@ export function FeatureEditor({ doc, feature }: Props) {
       joining = parsed.joining;
       // What is typed is how it is spelled (item 161), on the strand chosen.
       layout = parsed.layout === undefined ? undefined : layoutForStrand(parsed.layout, strand);
-      // A trans-spliced location is kept as typed, so its warning is no error;
-      // one that only a layout can spell may list its parts complemented.
-      const warnings = parsed.warnings.filter((w) => w !== MIXED_STRAND_WARNING);
+      // A trans-spliced location, or one with an unknown end, is kept as
+      // typed, so its warning is no error; one that only a layout can spell
+      // may list its parts complemented.
+      const warnings = parsed.warnings.filter((w) => !isKeptAsReadWarning(w));
       if (
         parsed.strand === 'reverse' &&
         (parsed.layout === undefined || /^\s*complement\(/.test(location))

@@ -4,13 +4,14 @@ import { createFeature } from './feature';
 import {
   type LocationLayout,
   flipLayout,
+  isApproximate,
   isLocationLayout,
   layoutEqual,
   layoutFits,
   layoutForStrand,
 } from './layout';
 import { formatLocation, parseLocation } from './location';
-import { rangeSegment, siteSegment } from './segment';
+import { type Segment, rangeSegment, siteSegment } from './segment';
 
 const L = 400;
 
@@ -52,6 +53,25 @@ describe('location layouts round-trip (item 161)', () => {
     'join(1..(5.9),30..one-of(38,40))',
     // a remote piece with an uncertain end of its own
     'join(1..5,X1.1:(1.4)..9)',
+    // unknown ends (#475)
+    '1..?',
+    '?..5',
+    '<1..?',
+    '?..>5',
+    'complement(7..?)',
+    '(5.10)..?',
+    '?..one-of(12,15)',
+    'join(1..?,20..30)',
+    'join(?..5,AF032048.1:67..345)',
+    // a position uncertain as a whole (#475)
+    '(5.10)',
+    '(10.5)',
+    '(7.7)',
+    'one-of(5,10)',
+    'one-of(9,3,5)',
+    'complement((5.10))',
+    'join((5.10),20..30)',
+    'order((5.10),one-of(20,22))',
   ])('%s', (text) => {
     const parsed = parseLocation(text, L, 'linear');
     expect(parsed.layout).toBeDefined();
@@ -190,6 +210,70 @@ describe('a layout follows edits that move segments, and only while it fits', ()
   });
 });
 
+describe('unknown ends and whole uncertain positions follow edits (#475)', () => {
+  function written(text: string, segments: readonly Segment[]): string {
+    const parsed = parseLocation(text, L, 'linear');
+    return formatLocation({ ...parsed, segments }, L, 'linear');
+  }
+
+  it('moves with the segment', () => {
+    expect(written('1..?', [rangeSegment(10, 11)])).toBe('11..?');
+    expect(written('?..5', [rangeSegment(14, 15)])).toBe('?..15');
+    expect(written('(5.10)..?', [rangeSegment(14, 20)])).toBe('(15.20)..?');
+    expect(written('(5.10)', [rangeSegment(14, 20)])).toBe('(15.20)');
+    expect(written('(10.5)', [rangeSegment(14, 20)])).toBe('(20.15)');
+    expect(written('one-of(9,3,5)', [rangeSegment(12, 19)])).toBe('one-of(19,13,15)');
+  });
+
+  it('is written plainly once the segment is not the one that was read', () => {
+    // A base added inside or beside the known end: no longer one known base.
+    expect(written('1..?', [rangeSegment(0, 2)])).toBe('1..2');
+    expect(written('?..5', [rangeSegment(3, 5)])).toBe('4..5');
+    // An edit inside the window of a whole uncertain position.
+    expect(written('(5.10)', [rangeSegment(4, 9)])).toBe('5..9');
+    expect(written('(5.10)', [rangeSegment(4, 11)])).toBe('5..11');
+    expect(written('one-of(5,10)', [rangeSegment(4, 9)])).toBe('5..9');
+    // A trim marks the end partial: nothing is claimed about it any more.
+    expect(written('(5.10)', [rangeSegment(4, 10, { partialStart: true })])).toBe('<5..10');
+    expect(written('(5.10)', [rangeSegment(4, 10, { partialEnd: true })])).toBe('5..>10');
+    expect(written('1..?', [rangeSegment(0, 1, { partialEnd: true })])).toBe('1..>1');
+    expect(written('?..5', [rangeSegment(4, 5, { partialStart: true })])).toBe('<5..5');
+    // The other end keeps its spelling.
+    expect(written('<1..?', [rangeSegment(3, 4, { partialStart: true })])).toBe('<4..?');
+  });
+
+  it('is ignored when the segments are not the ones it was read with', () => {
+    const p = parseLocation('join(1..?,20..30)', L, 'linear');
+    const layout = p.layout;
+    if (layout === undefined) throw new Error('no layout');
+    expect(layoutFits(layout, { ...p, segments: [rangeSegment(19, 30)] })).toBe(false);
+    expect(formatLocation({ ...p, segments: [rangeSegment(19, 30)] }, L, 'linear')).toBe('20..30');
+    expect(formatLocation({ ...p, strand: 'reverse' }, L, 'linear')).toBe(
+      'complement(join(1,20..30))',
+    );
+  });
+
+  it('does not spell a whole position across the origin', () => {
+    const p = parseLocation('(395.400)', L, 'circular');
+    expect(formatLocation(p, L, 'circular')).toBe('(395.400)');
+    expect(formatLocation({ ...p, segments: [rangeSegment(397, 403)] }, L, 'circular')).toBe(
+      'join(398..400,1..3)',
+    );
+  });
+
+  it('says which layouts are only an outline of the location', () => {
+    const approximate = (text: string): boolean => {
+      const layout = parseLocation(text, L, 'linear').layout;
+      return layout !== undefined && isApproximate(layout);
+    };
+    expect(approximate('1..?')).toBe(true);
+    expect(approximate('?..5')).toBe(true);
+    expect(approximate('join(1..3,(5.10))')).toBe(true);
+    expect(approximate('(5.10)..20')).toBe(false);
+    expect(approximate('bond(1,5)')).toBe(false);
+  });
+});
+
 describe('flipLayout', () => {
   function flipped(text: string): string {
     const p = parseLocation(text, L, 'linear');
@@ -210,6 +294,22 @@ describe('flipLayout', () => {
       'linear',
     );
   }
+
+  it('turns unknown ends and whole uncertain positions over (#475)', () => {
+    expect(flipped('1..?')).toBe('complement(?..400)');
+    expect(flipped('?..5')).toBe('complement(396..?)');
+    expect(flipped('(5.10)..?')).toBe('complement(?..(391.396))');
+    expect(flipped('(5.10)')).toBe('complement((391.396))');
+    expect(flipped('(10.5)')).toBe('complement((396.391))');
+    expect(flipped('one-of(9,3,5)')).toBe('complement(one-of(396,398,392))');
+    expect(flipped('complement((5.10))')).toBe('(391.396)');
+    for (const text of ['1..?', '(5.10)..?', '(10.5)', 'one-of(9,3,5)', 'join((5.10),20..?)']) {
+      const layout = parseLocation(text, L, 'linear').layout;
+      if (layout === undefined) throw new Error('no layout');
+      const n = parseLocation(text, L, 'linear').segments.length;
+      expect(flipLayout(flipLayout(layout, n), n)).toEqual(layout);
+    }
+  });
 
   it('complements local pieces where they stand and leaves remote ones', () => {
     expect(flipped('join(complement(69..72),139..150)')).toBe(
@@ -277,6 +377,10 @@ describe('stored layouts', () => {
       'join(bond(84),bond(115))',
       'join(1..5,gap(10),20..30)',
       'one-of(1,5)..(18.20)',
+      '1..?',
+      '?..(18.20)',
+      '(5.10)',
+      'join(one-of(3,9),20..?)',
     ]) {
       const layout = parseLocation(text, L, 'linear').layout;
       expect(isLocationLayout(JSON.parse(JSON.stringify(layout)))).toBe(true);
@@ -305,6 +409,30 @@ describe('stored layouts', () => {
         strand: 'forward',
         joining: 'join',
         root: { kind: 'verbatim', text: 'x' },
+      }),
+    ).toBe(false);
+    const leaf = (extra: Record<string, unknown>): unknown => ({
+      strand: 'forward',
+      root: { kind: 'segment', index: 0, segment: 'range', ...extra },
+    });
+    expect(isLocationLayout(leaf({ end: { kind: 'unknown', offsets: [] } }))).toBe(true);
+    expect(isLocationLayout(leaf({ end: { kind: 'unknown', offsets: [1] } }))).toBe(false);
+    expect(isLocationLayout(leaf({ end: { kind: 'unknown' } }))).toBe(false);
+    const whole = { kind: 'between', offsets: [0, 5] };
+    expect(isLocationLayout(leaf({ whole, length: 6 }))).toBe(true);
+    // A whole position needs its length, fits inside it, and has no spelled end.
+    expect(isLocationLayout(leaf({ whole }))).toBe(false);
+    expect(isLocationLayout(leaf({ whole, length: 5 }))).toBe(false);
+    expect(isLocationLayout(leaf({ whole: { kind: 'unknown', offsets: [] }, length: 6 }))).toBe(
+      false,
+    );
+    expect(
+      isLocationLayout(leaf({ whole, length: 6, start: { kind: 'unknown', offsets: [] } })),
+    ).toBe(false);
+    expect(
+      isLocationLayout({
+        strand: 'forward',
+        root: { kind: 'segment', index: 0, segment: 'site', whole, length: 6 },
       }),
     ).toBe(false);
     let deep: unknown = { kind: 'segment', index: 0, segment: 'range' };

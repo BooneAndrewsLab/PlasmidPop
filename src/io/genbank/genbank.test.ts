@@ -531,7 +531,7 @@ describe('GenBank parser edge cases', () => {
     const text = record(
       'LOCUS       X 20 bp DNA linear',
       [
-        '     misc_feature    1..?',
+        '     misc_feature    ?..?',
         '     misc_feature    complement(-4..7)',
         '     misc_feature    1..3',
         '',
@@ -540,7 +540,7 @@ describe('GenBank parser edge cases', () => {
     const result = parseGenBank(text);
     expect(result.documents[0]?.features.size).toBe(1);
     expect(result.warnings.map((w) => w.message)).toEqual([
-      expect.stringMatching(/^Skipped misc_feature feature: locations with an unknown end/),
+      expect.stringMatching(/^Skipped misc_feature feature: an unknown position \(\?\)/),
       expect.stringMatching(/^Skipped misc_feature feature: locations with negative coordinates/),
     ]);
     expect(result.warnings.map((w) => w.line)).toEqual([3, 4]);

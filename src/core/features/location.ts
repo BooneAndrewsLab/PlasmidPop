@@ -5,6 +5,7 @@ import {
   type LayoutNode,
   type ListOperator,
   type LocationLayout,
+  type PositionSpelling,
   type SegmentLeaf,
   layoutFits,
 } from './layout';
@@ -15,16 +16,16 @@ import { type Segment, rangeSegment, siteSegment } from './segment';
  *
  *   location   := complement(location) | join(location, ...) | order(location, ...)
  *               | bond(location, ...) | site(location, ...) | gap(n) | ACC.v:simple | simple
- *   simple     := [<]end..[>]end | a | a^b | a.b
- *   end        := n | (a.b) | one-of(a, b, ...)
+ *   simple     := [<]end..[>]end | a | a^b | a.b | (a.b) | one-of(a, b, ...)
+ *   end        := n | (a.b) | one-of(a, b, ...) | ?
  *
  * Coordinates in the text are 1-based inclusive; our segments are 0-based
  * half-open. What the segments cannot hold (a bond/site operator, a remote or
- * gap piece, parts on both strands, an uncertain end) goes in the location's
- * `layout` so it is written back as read (item 161). The rest of the INSDC
- * syntax we do not model (`1..?`, `5..<12`, negative coordinates, a location
- * with no part on this sequence) is rejected with an
- * `UnsupportedLocationError` that names the syntax (item 155).
+ * gap piece, parts on both strands, an uncertain or unknown end, a position
+ * uncertain as a whole) goes in the location's `layout` so it is written back
+ * as read (item 161). The rest of the INSDC syntax we do not model (`5..<12`,
+ * negative coordinates, a location with no part on this sequence) is rejected
+ * with an `UnsupportedLocationError` that names the syntax (item 155).
  */
 
 export class LocationError extends Error {
@@ -53,9 +54,9 @@ const DESCRIPTIONS: Readonly<Record<UnsupportedSyntax, string>> = {
     'locations with only remote (cross-entry) parts, none on this sequence, are not supported',
   gap: 'gap(...) locations with no part on this sequence are not supported',
   'one-of':
-    'one-of(...) is supported only as an end of a range, such as one-of(1,5)..20; other one-of(...) locations are not',
+    'one-of(...) is supported only as a position or an end of a range, such as one-of(1,5)..20; a one-of(...) of ranges is not',
   uncertain:
-    'locations with an unknown end, such as 1..?, or an uncertain position that is not the end of a range, such as (5.10), are not supported',
+    'an unknown position (?) or an uncertain one, such as (5.10), is supported only alone or as an end of a range with a known end, such as 1..? and (5.10)..20; other uses are not',
   marker:
     'locations that put "<" or ">" anywhere but before the start and before the end, such as 5..<12, are not supported',
   negative: 'locations with negative coordinates are not supported',
@@ -123,10 +124,12 @@ type SimpleNode =
       readonly partialEnd: boolean;
       /** `a.b` form: a single base somewhere between a and b. */
       readonly fuzzy: boolean;
-      /** `(a.b)` or `one-of(...)` for the start; `a` is its lowest value. */
+      /** `(a.b)`, `one-of(...)` or `?` for the start; `a` is its lowest value. */
       readonly startSpell?: EndSpelling;
       /** The same for the end; `b` is its highest value. */
       readonly endSpell?: EndSpelling;
+      /** A location that is `(a.b)` or `one-of(...)` alone: one base somewhere in `a..b`. */
+      readonly wholeSpell?: PositionSpelling;
     }
   | {
       readonly kind: 'point';
@@ -136,10 +139,17 @@ type SimpleNode =
     }
   | { readonly kind: 'site'; readonly a: number; readonly b: number };
 
-/** One end of a range as written: a number, `(a.b)` or `one-of(a,b,...)`. */
+/** One end of a range as written: a number, `(a.b)`, `one-of(a,b,...)` or `?` (no values). */
 interface Bound {
   readonly kind: 'plain' | EndSpelling['kind'];
   readonly values: readonly number[];
+}
+
+/** How a bound that is not a plain number is spelled, its values counted as `offset` says. */
+function endSpelling(bound: Bound, offset: (value: number) => number): EndSpelling | undefined {
+  if (bound.kind === 'plain') return undefined;
+  if (bound.kind === 'unknown') return { kind: 'unknown', offsets: [] };
+  return { kind: bound.kind, offsets: bound.values.map(offset) };
 }
 
 const LIST_OPERATORS: readonly ListOperator[] = ['join', 'order', 'bond', 'site'];
@@ -222,6 +232,7 @@ class LocationParser {
   }
 
   private parseBound(): Bound {
+    if (this.tryConsume('?')) return { kind: 'unknown', values: [] };
     if (this.tryConsume('one-of(')) {
       const values = [this.parseNumber()];
       while (this.tryConsume(',')) values.push(this.parseNumber());
@@ -250,8 +261,15 @@ class LocationParser {
       const second: Bound = partialEnd
         ? { kind: 'plain', values: [this.parseNumber()] }
         : this.parseBound();
-      const a = Math.min(...first.values);
-      const b = Math.max(...second.values);
+      if (first.kind === 'unknown' && second.kind === 'unknown') {
+        this.fail('a range needs one known end');
+      }
+      // An unknown end has no position: the range is what the other end
+      // says, one base for a plain number.
+      const a = Math.min(...(first.kind === 'unknown' ? second : first).values);
+      const b = Math.max(...(second.kind === 'unknown' ? first : second).values);
+      const startSpell = endSpelling(first, (v) => v - a);
+      const endSpell = endSpelling(second, (v) => b - v);
       return {
         kind: 'range',
         a,
@@ -259,15 +277,24 @@ class LocationParser {
         partialStart,
         partialEnd,
         fuzzy: false,
-        ...(first.kind === 'plain'
-          ? {}
-          : { startSpell: { kind: first.kind, offsets: first.values.map((v) => v - a) } }),
-        ...(second.kind === 'plain'
-          ? {}
-          : { endSpell: { kind: second.kind, offsets: second.values.map((v) => b - v) } }),
+        ...(startSpell === undefined ? {} : { startSpell }),
+        ...(endSpell === undefined ? {} : { endSpell }),
       };
     }
-    if (first.kind !== 'plain') this.fail('an uncertain position must be an end of a range');
+    if (first.kind === 'unknown') this.fail('an unknown position must be an end of a range');
+    if (first.kind !== 'plain') {
+      // `(5.10)` or `one-of(5,10)` alone: a single base somewhere in 5..10.
+      const lowest = Math.min(...first.values);
+      return {
+        kind: 'range',
+        a: lowest,
+        b: Math.max(...first.values),
+        partialStart: false,
+        partialEnd: false,
+        fuzzy: false,
+        wholeSpell: { kind: first.kind, offsets: first.values.map((v) => v - lowest) },
+      };
+    }
     const a = first.values[0] ?? 0;
     if (this.tryConsume('^')) {
       return { kind: 'site', a, b: this.parseNumber() };
@@ -299,6 +326,23 @@ export interface FeatureLocation {
  */
 export const MIXED_STRAND_WARNING =
   'mixed-strand location (trans-splicing): drawn and translated on the forward strand, saved as read';
+
+/** The warning for `1..?` and `?..5` (#475): what is drawn is only what is known. */
+export const UNKNOWN_END_WARNING =
+  'location with an unknown end (?): only its known end is drawn, saved as read';
+
+/** The warning for a whole location `(5.10)` or `one-of(5,10)` (#475). */
+export const UNCERTAIN_POSITION_WARNING =
+  'a single position somewhere in a range: drawn as the whole range, saved as read';
+
+/**
+ * Whether a `parseLocation` warning only says how a location that is kept
+ * and written back exactly is drawn. Nothing is lost, so where a location is
+ * typed (the feature editor) these are not errors.
+ */
+export function isKeptAsReadWarning(warning: string): boolean {
+  return warning.endsWith('saved as read');
+}
 
 export interface ParsedLocation extends FeatureLocation {
   readonly warnings: readonly string[];
@@ -367,7 +411,17 @@ function flatten(
 }
 
 function isSpelled(node: SimpleNode): boolean {
-  return node.kind === 'range' && (node.startSpell !== undefined || node.endSpell !== undefined);
+  return (
+    node.kind === 'range' &&
+    (node.startSpell !== undefined || node.endSpell !== undefined || node.wholeSpell !== undefined)
+  );
+}
+
+function hasUnknownEnd(node: SimpleNode): boolean {
+  return (
+    node.kind === 'range' &&
+    (node.startSpell?.kind === 'unknown' || node.endSpell?.kind === 'unknown')
+  );
 }
 
 function simpleToSegment(
@@ -527,6 +581,10 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
     // Only remote or gap pieces: nothing on this sequence to hold.
     throw unsupportedError(text, extras.verbatim ?? 'remote');
   }
+  if (parts.some((p) => hasUnknownEnd(p.node))) warnings.push(UNKNOWN_END_WARNING);
+  if (parts.some((p) => p.node.kind === 'range' && p.node.wholeSpell !== undefined)) {
+    warnings.push(UNCERTAIN_POSITION_WARNING);
+  }
 
   const laidOut =
     extras.verbatim !== null || extras.operator || mixed || parts.some((p) => isSpelled(p.node));
@@ -577,6 +635,7 @@ export function parseLocation(text: string, seqLength: number, topology: Topolog
       segment: 'range',
       ...(node.startSpell === undefined ? {} : { start: node.startSpell }),
       ...(node.endSpell === undefined ? {} : { end: node.endSpell }),
+      ...(node.wholeSpell === undefined ? {} : { whole: node.wholeSpell }),
       length: seg.end - seg.start,
     };
   };
@@ -632,13 +691,16 @@ function wrapPosition(x: number, seqLength: number): number {
 }
 
 function spell(spelling: EndSpelling, values: readonly number[]): string {
+  if (spelling.kind === 'unknown') return '?';
   return spelling.kind === 'between' ? `(${values.join('.')})` : `one-of(${values.join(',')})`;
 }
 
 /**
  * A segment leaf's pieces: the segment as `formatSegment` writes it, with an
  * end spelled as read while the segment still has the length it was read
- * with and no `<`/`>` at that end.
+ * with and no `<`/`>` at that end. A position spelled as a whole (`(5.10)`)
+ * is written so while the segment also has no `<`/`>` and does not cross the
+ * origin.
  */
 function formatLeaf(
   leaf: SegmentLeaf,
@@ -648,6 +710,11 @@ function formatLeaf(
 ): string[] {
   const plain = formatSegment(seg, seqLength, topology);
   if (seg.kind !== 'range' || leaf.length !== seg.end - seg.start) return plain;
+  if (leaf.whole !== undefined) {
+    if (seg.partialStart || seg.partialEnd || plain.length !== 1) return plain;
+    const values = leaf.whole.offsets.map((o) => wrapPosition(seg.start + 1 + o, seqLength));
+    return [spell(leaf.whole, values)];
+  }
   const start = seg.partialStart ? undefined : leaf.start;
   const end = seg.partialEnd ? undefined : leaf.end;
   if (start === undefined && end === undefined) return plain;

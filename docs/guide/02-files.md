@@ -145,19 +145,28 @@ GenPept file and a share link:
   read.
 - An uncertain end, `(10.20)..30`, `10..(20.30)` or `one-of(1,5)..20`. The
   feature is drawn over its widest extent.
+- An unknown end, `1..?` or `?..5`. Nobody knows where the feature ends, so
+  only its known end is drawn, as one base (`(5.10)..?` is drawn as bases 5
+  to 10). It opens with a warning that says so.
+- A single position that is uncertain as a whole, `(5.10)` or `one-of(5,10)`:
+  one base somewhere in a range. It is drawn as the whole range, with a
+  warning, so its length and its bases are those of the range, not of the
+  one base.
 
 These follow the feature when it moves: an insertion upstream writes
 `bond(26)` for what was `bond(24)`, and reversing the sequence turns each part
 over where it stands. An edit that changes what the location means — a part
 deleted, the strand or `join`/`order` changed, a range with an uncertain end
-made longer or shorter — writes the location plainly from what is drawn instead, and a
+made longer or shorter, a base added to or removed from the range of an
+uncertain position, a base added beside the known end of `1..?` — writes the
+location plainly from what is drawn instead, and a
 piece cut out of such a feature is written plainly too. In the feature editor
 the location shows as read; typing a new one replaces it.
 
 A feature whose location uses syntax PlasmidPop cannot represent is
-skipped, with a warning that names the syntax and the line: an unknown end
-(`1..?`), a single uncertain position (`(5.10)`), a `<` or `>` in the wrong
-place (`5..<12`), negative coordinates, and a location with no part on this
+skipped, with a warning that names the syntax and the line: a location with
+no known position at all (`?..?`), a `one-of(...)` of ranges, a `<` or `>` in
+the wrong place (`5..<12`), negative coordinates, and a location with no part on this
 sequence (only remote parts, or only a `gap(...)`). When more than five
 features of one kind are skipped, the first five get a warning each and one
 more says how many were left out. A location is never read as something else:
@@ -620,7 +629,8 @@ an empty note on a primer, base colours and sizes, the bases and qualities of
 a sequencing read, partial-end marks (`<` and `>`), locations between two
 bases, `order(...)` locations (written as joined), locations kept as read
 that SnapGene cannot hold (`bond(...)`, remote or `gap(...)` parts,
-trans-splicing, uncertain ends: written as their parts on this sequence), the
+trans-splicing, uncertain or unknown ends, a single uncertain position:
+written as their parts on this sequence), the
 record of what a
 molecule was made from, and the enzymes behind a fragment's ends. If there is
 nothing to list, and the document is not a working copy, the file is written

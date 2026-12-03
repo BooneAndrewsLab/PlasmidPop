@@ -1,5 +1,13 @@
 import { createFeature } from './feature';
-import { LocationError, UnsupportedLocationError, formatLocation, parseLocation } from './location';
+import {
+  LocationError,
+  UNCERTAIN_POSITION_WARNING,
+  UNKNOWN_END_WARNING,
+  UnsupportedLocationError,
+  formatLocation,
+  isKeptAsReadWarning,
+  parseLocation,
+} from './location';
 import { rangeSegment, siteSegment } from './segment';
 
 const L = 100;
@@ -204,11 +212,11 @@ describe('formatLocation', () => {
   it.each([
     ['gap(10)', 'gap', /gap\(\.\.\.\)/],
     ['gap()', 'gap', /gap\(\.\.\.\)/],
-    ['(5.10)', 'uncertain', /uncertain position/],
-    ['1..?', 'uncertain', /unknown end/],
-    ['?..5', 'uncertain', /unknown end/],
-    ['join((1.5)..9,1..?)', 'uncertain', /unknown end/],
-    ['one-of(1,5)', 'one-of', /one-of\(\.\.\.\)/],
+    ['?', 'uncertain', /unknown position/],
+    ['?..?', 'uncertain', /unknown position/],
+    ['?5..9', 'uncertain', /unknown position/],
+    ['(5.10)^11', 'uncertain', /unknown position/],
+    ['one-of(1..5,7..9)', 'one-of', /one-of\(\.\.\.\) of ranges/],
     ['complement(join(79..<80,81..90))', 'marker', /"<" or ">"/],
     ['5>..12', 'marker', /"<" or ">"/],
     ['complement(-41..73)', 'negative', /negative coordinates/],
@@ -232,5 +240,44 @@ describe('formatLocation', () => {
     for (const text of ['<1..>5', '1^2', '5', '<5', '>5', 'order(1..3,7..9)', '5.9']) {
       expect(() => parseLocation(text, L, 'linear')).not.toThrow();
     }
+  });
+
+  it('reads an unknown end as the one known base, and says so (#475)', () => {
+    expect(segs('1..?')).toEqual({
+      strand: 'forward',
+      segments: [[0, 1, '', '']],
+      warnings: [UNKNOWN_END_WARNING],
+    });
+    expect(segs('?..5')).toMatchObject({ segments: [[4, 5, '', '']] });
+    expect(segs('complement(?..5)')).toMatchObject({
+      strand: 'reverse',
+      segments: [[4, 5, '', '']],
+    });
+    expect(segs('<7..?')).toMatchObject({ segments: [[6, 7, '<', '']] });
+    expect(segs('?..>7')).toMatchObject({ segments: [[6, 7, '', '>']] });
+    // The known end may itself be uncertain: the range it spans is what is known.
+    expect(segs('(5.10)..?')).toMatchObject({ segments: [[4, 10, '', '']] });
+    expect(segs('?..one-of(12,15)')).toMatchObject({ segments: [[11, 15, '', '']] });
+    const joined = segs('join((1.5)..9,20..?)');
+    expect(joined.segments).toEqual([
+      [0, 9, '', ''],
+      [19, 20, '', ''],
+    ]);
+    expect(joined.warnings).toEqual([UNKNOWN_END_WARNING]);
+    expect(() => parseLocation('101..?', L, 'linear')).toThrow(/outside the sequence/);
+  });
+
+  it('reads a whole uncertain position as the range it lies in, and says so (#475)', () => {
+    expect(segs('(5.10)')).toEqual({
+      strand: 'forward',
+      segments: [[4, 10, '', '']],
+      warnings: [UNCERTAIN_POSITION_WARNING],
+    });
+    expect(segs('(10.5)')).toMatchObject({ segments: [[4, 10, '', '']] });
+    expect(segs('one-of(9,3,5)')).toMatchObject({ segments: [[2, 9, '', '']] });
+    expect(segs('complement((5.10))')).toMatchObject({ strand: 'reverse' });
+    expect(isKeptAsReadWarning(UNKNOWN_END_WARNING)).toBe(true);
+    expect(isKeptAsReadWarning(UNCERTAIN_POSITION_WARNING)).toBe(true);
+    expect(isKeptAsReadWarning('fuzzy location 5.9 treated as 5..9')).toBe(false);
   });
 });

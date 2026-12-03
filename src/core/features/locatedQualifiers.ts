@@ -1,6 +1,7 @@
 import { type Topology } from '../range';
 import { type Feature, type Qualifier } from './feature';
 import { type FeatureLocation, LocationError, formatLocation, parseLocation } from './location';
+import { isApproximate } from './layout';
 import { type Segment, segmentLength, shiftSegmentBy } from './segment';
 
 /**
@@ -50,7 +51,14 @@ export function parseLocatedValue(value: string, space: SequenceSpace): LocatedV
   }
   if (comma <= 0) return null;
   try {
-    const { strand, segments } = parseLocation(body.slice(0, comma), space.length, space.topology);
+    const { strand, segments, layout } = parseLocation(
+      body.slice(0, comma),
+      space.length,
+      space.topology,
+    );
+    // An unknown end or a position somewhere in a range: the segments are an
+    // outline, not the bases the value names, so it is one we cannot read.
+    if (layout !== undefined && isApproximate(layout)) return null;
     return { location: { strand, segments }, rest: body.slice(comma + 1) };
   } catch (e) {
     if (e instanceof LocationError) return null;

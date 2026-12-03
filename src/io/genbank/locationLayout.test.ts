@@ -168,3 +168,124 @@ describe('GenBank/GenPept locations kept as read (item 161)', () => {
     expect(parseFragmentJSON(JSON.stringify(json))).toBeNull();
   });
 });
+
+const UNKNOWN_FEATURES = [
+  '     misc_feature    1..?',
+  '                     /note="unknown end"',
+  '     misc_feature    ?..12',
+  '     misc_feature    complement(20..?)',
+  '     misc_feature    (25.30)',
+  '     misc_feature    one-of(33,35,38)',
+  '     misc_feature    join((41.43),50..?)',
+  '     CDS             4..9',
+  '                     /transl_except=(pos:?..6,aa:Sec)',
+];
+
+const UNKNOWN = [
+  'LOCUS       U                         60 bp    DNA     linear   SYN 01-JAN-2000',
+  'FEATURES             Location/Qualifiers',
+  ...UNKNOWN_FEATURES,
+  'ORIGIN',
+  '        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt',
+  '//',
+  '',
+].join('\n');
+
+describe('unknown ends and whole uncertain positions kept as read (#475)', () => {
+  it('reads every one, warns how it is drawn, and writes the record back', () => {
+    const result = parseGenBank(UNKNOWN);
+    expect(result.warnings.map((w) => w.message)).toEqual([
+      'misc_feature at 1..?: location with an unknown end (?): only its known end is drawn, saved as read',
+      expect.stringMatching(/^misc_feature at \?\.\.12: location with an unknown end/),
+      expect.stringMatching(
+        /^misc_feature at complement\(20\.\.\?\): location with an unknown end/,
+      ),
+      'misc_feature at (25.30): a single position somewhere in a range: drawn as the whole range, saved as read',
+      expect.stringMatching(/^misc_feature at one-of\(33,35,38\): a single position/),
+      expect.stringMatching(/^misc_feature at join.*unknown end/),
+      expect.stringMatching(/^misc_feature at join.*a single position/),
+    ]);
+    // Nothing was skipped, so the save has nothing to say.
+    expect(result.warnings.every((w) => w.inexact === undefined)).toBe(true);
+    const doc = only(UNKNOWN);
+    expect(doc.features.size).toBe(7);
+    expect(
+      doc.features
+        .all()
+        .map((f) => f.segments.map((s) => (s.kind === 'range' ? [s.start, s.end] : []))),
+    ).toEqual([
+      [[0, 1]],
+      [[11, 12]],
+      [[19, 20]],
+      [[24, 30]],
+      [[32, 38]],
+      [
+        [40, 43],
+        [49, 50],
+      ],
+      [[3, 9]],
+    ]);
+    const written = writeGenBank(doc);
+    expect(locations(written)).toEqual(locations(UNKNOWN_FEATURES.join('\n')));
+    expect(written).toContain('/transl_except=(pos:?..6,aa:Sec)');
+    expect(writeGenBank(only(written))).toBe(written);
+  });
+
+  it('moves them with an edit upstream, and leaves a located qualifier it cannot read alone', () => {
+    const written = writeGenBank(only(UNKNOWN).insert(0, 'TT'));
+    expect(locations(written)).toEqual([
+      'misc_feature 3..?',
+      'misc_feature ?..14',
+      'misc_feature complement(22..?)',
+      'misc_feature (27.32)',
+      'misc_feature one-of(35,37,40)',
+      'misc_feature join((43.45),52..?)',
+      'CDS 6..11',
+    ]);
+    // Not a location the editor can move: kept as it was rather than rewritten as base 6.
+    expect(written).toContain('/transl_except=(pos:?..6,aa:Sec)');
+  });
+
+  it('writes plainly what an edit changed, and drops what it deleted', () => {
+    // A base inside (25.30): the window is not the one that was read.
+    const inside = only(UNKNOWN).insert(27, 'A');
+    expect(locations(writeGenBank(inside))).toContain('misc_feature 25..31');
+    expect(locations(writeGenBank(inside))).toContain('misc_feature one-of(34,36,39)');
+    // The one known base of 1..? goes, and the feature with it.
+    const gone = only(UNKNOWN).delete({ start: 0, end: 1 });
+    expect(gone.features.size).toBe(6);
+    expect(locations(writeGenBank(gone))[0]).toBe('misc_feature ?..11');
+    // The known base of 50..? goes from the join: one part left, written plainly.
+    const cut = only(UNKNOWN).delete({ start: 49, end: 50 });
+    expect(locations(writeGenBank(cut))).toContain('misc_feature 41..43');
+  });
+
+  it('turns them over with the sequence and back', () => {
+    const doc = only(UNKNOWN).reverseComplement();
+    expect(locations(writeGenBank(doc))).toEqual([
+      'misc_feature complement(?..60)',
+      'misc_feature complement(49..?)',
+      'misc_feature ?..41',
+      'misc_feature complement((31.36))',
+      'misc_feature complement(one-of(23,26,28))',
+      'misc_feature complement(join(?..11,(18.20)))',
+      'CDS complement(52..57)',
+    ]);
+    expect(locations(writeGenBank(doc.reverseComplement()))).toEqual(
+      locations(UNKNOWN_FEATURES.join('\n')),
+    );
+  });
+
+  it('keeps them on a copy, a whole extract and in stored history, not on a piece', () => {
+    const doc = only(UNKNOWN);
+    const fragment = fragmentFromRange(doc, { start: 0, end: 60 });
+    expect(parseFragmentJSON(fragmentToJSON(fragment))).toEqual(fragment);
+    const whole = extractRange(doc, { start: 20, end: 40 });
+    expect(locations(writeGenBank(whole))).toEqual([
+      'misc_feature (5.10)',
+      'misc_feature one-of(13,15,18)',
+    ]);
+    const piece = extractRange(doc, { start: 26, end: 40 });
+    expect(locations(writeGenBank(piece))[0]).toBe('misc_feature <1..4');
+  });
+});

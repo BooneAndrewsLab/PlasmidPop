@@ -386,6 +386,6 @@ the Bench, item 49). The rest stand.
 
 160. [Secondary PCR products from partial annealing sites](160-secondary-products.md)
 
-161. [Location layouts: bond, remote, gap, trans-splicing and uncertain ends kept as read](161-location-layout.md)
+161. [Location layouts: bond, remote, gap, trans-splicing and uncertain or unknown positions kept as read](161-location-layout.md)
 
 162. [Named versions and a route protocol: History names as versions, the Made from tree as stages](162-versions-and-route-protocol.md)

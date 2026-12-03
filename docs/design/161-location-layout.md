@@ -1,4 +1,4 @@
-# 161. Location layouts: bond, remote, gap, trans-splicing and uncertain ends kept as read
+# 161. Location layouts: bond, remote, gap, trans-splicing and uncertain or unknown positions kept as read
 
 Issue #466 (follow-up to #463, note 155), and the lossless half of #464
 (note 158). A feature's model is flat: `strand`, `segments` and `joining`
@@ -31,11 +31,19 @@ mechanism serves #466 and #464:
 
 ```ts
 type LayoutNode =
-  | { kind: 'segment'; index; start?: EndSpelling; end?: EndSpelling; length? }
+  | {
+      kind: 'segment';
+      index;
+      start?: EndSpelling;
+      end?: EndSpelling;
+      whole?: PositionSpelling;
+      length?;
+    }
   | { kind: 'complement'; inner: LayoutNode }
   | { kind: 'list'; operator: 'join' | 'order' | 'bond' | 'site'; parts }
   | { kind: 'verbatim'; text }; // remote ACC:a..b, gap(n): not on this sequence
-type EndSpelling = { kind: 'between'; offset } | { kind: 'one-of'; offsets };
+type PositionSpelling = { kind: 'between'; offsets } | { kind: 'one-of'; offsets };
+type EndSpelling = PositionSpelling | { kind: 'unknown'; offsets: [] }; // ? (#475)
 interface LocationLayout {
   strand;
   joining?;
@@ -68,7 +76,8 @@ model's own text, never stale text. Within a fitting layout, a leaf's spelled
 end (`(10.20)`, `one-of(1,5)`) is used only while that segment has the length
 it was read with, does not wrap the origin, and has no `<`/`>` at that end;
 otherwise that end is written plainly. So an edit inside the uncertainty
-window, or a trim, cannot leave a window that no longer means anything.
+window, or a trim, cannot leave a window that no longer means anything. The
+same guard serves an unknown end and a position spelled as a whole (below).
 
 Edits that would make a fitting layout wrong are handled explicitly:
 
@@ -109,16 +118,48 @@ and lists the features in its loss notice.
 | trans-spliced `join(complement(a..b),c..d)`                                     | kept, written as read; still drawn and translated on the forward strand, with a warning saying so | as before                                                                              |
 | uncertain ends `(a.b)..c`, `a..(b.c)`, `one-of(a,b)..c`, `a..one-of(b,c)`       | kept, written as read                                                                             | the outer bounds (`a..c`)                                                              |
 | a location that is _only_ remote or gap pieces                                  | skipped, as before (#478)                                                                         | no segment to hold                                                                     |
-| `1..?`, `?..5`, a whole location `(5.10)`                                       | skipped, as before (#475)                                                                         |                                                                                        |
+| unknown end `1..?`, `?..5`, `(5.10)..?` (#475)                                  | kept, written as read, with a warning that only the known end is drawn                            | the known end: one base for a number, its range for `(5.10)`                           |
+| a whole position `(5.10)`, `one-of(5,10)` (#475)                                | kept, written as read, with a warning that the whole range is drawn                               | the range it lies in (`5..10`)                                                         |
+| `?..?`, `?`, `one-of(1..5,7..9)`                                                | skipped: no known position, or not a position                                                     |                                                                                        |
 | `..<`, `>..`, trailing `>`                                                      | skipped, as before: meaning not settled (#476)                                                    |                                                                                        |
 | negative coordinates                                                            | skipped, as before (#477)                                                                         |                                                                                        |
 | `join(...)` inside `order(...)` and the reverse, in an otherwise plain location | flattened with a warning, as before (#478)                                                        |                                                                                        |
 
-Deferred syntaxes are filed as issues #475-#478.
+Deferred syntaxes are filed as issues #476 and #477.
+
+## Unknown ends and whole uncertain positions (#475)
+
+Both needed a decision on what to draw, since the model has only segments.
+
+- **`1..?`, `?..5`.** An unknown end has no position, so the segment is what
+  the file does say: the one base at the known end (the known end's own range
+  when that is `(5.10)` or `one-of(...)`). The leaf carries
+  `end: { kind: 'unknown' }` (or `start`) and the length it was read with.
+  Extending the segment to the end of the sequence was rejected: it claims
+  bases the record does not, and a CDS drawn that way would be translated.
+  Marking the end partial (`>`) was rejected too: `>` means "beyond this
+  record", which is a different statement, and the `<`/`>` flags feed
+  translation and export. `?..?` and a bare `?` have no known base and stay
+  skipped.
+- **`(5.10)`, `one-of(5,10)` alone.** One base somewhere in a range. The
+  segment is the range, as it already is for the `5.10` form; the leaf carries
+  `whole`, the written values as offsets from the segment's start, and is
+  written as read while the segment has its read length, no `<`/`>` and does
+  not cross the origin.
+
+In both the segments are an outline, not the feature's bases
+(`isApproximate`), so each opens with a warning that says how it is drawn
+("saved as read"; `isKeptAsReadWarning`, which the feature editor does not
+treat as an error). A located qualifier (`/transl_except=(pos:?..6,...)`)
+with such a location is treated as one we cannot read and left as written,
+as it was when the syntax did not parse: moving it would rewrite it as base 6.
+The length guard means any edit that makes the segment longer or shorter
+writes the location plainly, and deleting the one known base of `1..?`
+removes the feature like any other.
 
 ## Save notice (note 158)
 
-A trans-spliced feature, and a remote one with a local piece, are now written
-exactly, so they no longer appear in the "can't be written exactly as read"
+A trans-spliced feature, a remote one with a local piece, and one with an
+unknown end are now written exactly, so they do not appear in the "can't be written exactly as read"
 notice. A feature still skipped at open (remote-only, and the syntaxes still
 unsupported) does.

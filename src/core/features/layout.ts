@@ -5,7 +5,9 @@ import { type Segment } from './segment';
  * How a feature's location is spelled when the plain `strand` + `segments` +
  * `joining` triple cannot spell it (item 161): a `bond(...)` or `site(...)`
  * operator, a remote (`ACC.1:5..9`) or `gap(n)` piece, parts on both strands
- * (trans-splicing), or an uncertain end (`(10.20)..30`, `one-of(1,5)..20`).
+ * (trans-splicing), an uncertain end (`(10.20)..30`, `one-of(1,5)..20`), an
+ * unknown one (`1..?`), a position that is uncertain as a whole (`(5.10)`),
+ * or a `join` inside an `order`.
  *
  * The tree's leaves are indices into the feature's segments, not
  * coordinates: the writer formats each leaf from the segment as it is now, so
@@ -33,8 +35,14 @@ export interface SegmentLeaf {
   readonly start?: EndSpelling;
   readonly end?: EndSpelling;
   /**
-   * The segment's length when read, set with a spelled end: the spelling is
-   * used only while the segment still has this length.
+   * The whole location spelled as one uncertain position, `(5.10)` or
+   * `one-of(5,10)`: a single base somewhere in the segment, which spans the
+   * outermost values. `offsets` count bases from the segment's start.
+   */
+  readonly whole?: PositionSpelling;
+  /**
+   * The segment's length when read, set with a spelled end or a spelled
+   * whole: the spelling is used only while the segment still has this length.
    */
   readonly length?: number;
 }
@@ -63,14 +71,45 @@ export interface VerbatimNode {
 }
 
 /**
- * An uncertain end: `(10.20)` (`between`, two values) or `one-of(1,5,7)`.
- * `offsets` are the written values in the order written, each as a count
- * of bases inward from the segment's bound at that end (the segment spans
- * the outermost value), so they move with the segment.
+ * An uncertain position: `(10.20)` (`between`, two values) or
+ * `one-of(1,5,7)`. `offsets` are the written values in the order written,
+ * each as a count of bases from one bound of the segment (which spans the
+ * outermost value), so they move with the segment.
  */
-export interface EndSpelling {
+export interface PositionSpelling {
   readonly kind: 'between' | 'one-of';
   readonly offsets: readonly number[];
+}
+
+/**
+ * An unknown end, `?` in `1..?` and `?..5` (#475): nobody knows where the
+ * feature ends, so it has no values. The segment holds what is known, which
+ * for `1..?` is the one base at the other end.
+ */
+export interface UnknownEnd {
+  readonly kind: 'unknown';
+  readonly offsets: readonly [];
+}
+
+/**
+ * How one end of a range was spelled when it was not a plain number. An
+ * uncertain end's offsets count bases inward from the segment's bound at
+ * that end.
+ */
+export type EndSpelling = PositionSpelling | UnknownEnd;
+
+/**
+ * Whether the layout holds a location whose segments are only an outline of
+ * it: an unknown end, or a single base somewhere in a range. The segments of
+ * such a location say where it is drawn, not which bases it is.
+ */
+export function isApproximate(layout: LocationLayout): boolean {
+  let found = false;
+  eachLeaf(layout.root, (leaf) => {
+    if (leaf.whole !== undefined || leaf.start?.kind === 'unknown' || leaf.end?.kind === 'unknown')
+      found = true;
+  });
+  return found;
 }
 
 function eachLeaf(node: LayoutNode, visit: (leaf: SegmentLeaf) => void): void {
@@ -144,7 +183,16 @@ function complementOf(node: LayoutNode): LayoutNode {
 
 /** An end spelled on the other end: the values are written in the order they now read. */
 function turned(spelling: EndSpelling): EndSpelling {
+  if (spelling.kind === 'unknown') return spelling;
   return { kind: spelling.kind, offsets: [...spelling.offsets].reverse() };
+}
+
+/** A whole-position spelling counted from the segment's other end, in the order now read. */
+function turnedWhole(spelling: PositionSpelling, length: number): PositionSpelling {
+  return {
+    kind: spelling.kind,
+    offsets: spelling.offsets.map((o) => length - 1 - o).reverse(),
+  };
 }
 
 function flipLeaf(leaf: SegmentLeaf, count: number): SegmentLeaf {
@@ -154,6 +202,9 @@ function flipLeaf(leaf: SegmentLeaf, count: number): SegmentLeaf {
     segment: leaf.segment,
     ...(leaf.end === undefined ? {} : { start: turned(leaf.end) }),
     ...(leaf.start === undefined ? {} : { end: turned(leaf.start) }),
+    ...(leaf.whole === undefined || leaf.length === undefined
+      ? {}
+      : { whole: turnedWhole(leaf.whole, leaf.length) }),
     ...(leaf.length === undefined ? {} : { length: leaf.length }),
   };
 }
@@ -222,7 +273,7 @@ function isCount(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0;
 }
 
-function isEndSpelling(v: unknown): boolean {
+function isPositionSpelling(v: unknown): boolean {
   if (v === undefined) return true;
   if (!isRecord(v)) return false;
   const offsets = v['offsets'];
@@ -230,6 +281,30 @@ function isEndSpelling(v: unknown): boolean {
   return (
     (v['kind'] === 'between' && offsets.length === 2) ||
     (v['kind'] === 'one-of' && offsets.length > 0)
+  );
+}
+
+function isEndSpelling(v: unknown): boolean {
+  if (isRecord(v) && v['kind'] === 'unknown') {
+    return Array.isArray(v['offsets']) && v['offsets'].length === 0;
+  }
+  return isPositionSpelling(v);
+}
+
+/** A stored leaf's `whole`: with the length it is measured in, and no spelled end beside it. */
+function isWholeSpelling(v: Record<string, unknown>): boolean {
+  const whole = v['whole'];
+  if (whole === undefined) return true;
+  const length = v['length'];
+  return (
+    isPositionSpelling(whole) &&
+    isRecord(whole) &&
+    isCount(length) &&
+    Array.isArray(whole['offsets']) &&
+    whole['offsets'].every((o) => isCount(o) && o < length) &&
+    v['segment'] === 'range' &&
+    v['start'] === undefined &&
+    v['end'] === undefined
   );
 }
 
@@ -242,6 +317,7 @@ function isNode(v: unknown, depth: number): boolean {
         (v['segment'] === 'range' || v['segment'] === 'site') &&
         isEndSpelling(v['start']) &&
         isEndSpelling(v['end']) &&
+        isWholeSpelling(v) &&
         (v['length'] === undefined || isCount(v['length']))
       );
     case 'complement':
