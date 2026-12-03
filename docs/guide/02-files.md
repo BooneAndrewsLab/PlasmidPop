@@ -159,11 +159,10 @@ GenPept file and a share link:
 - One operator nested inside the other, a `join(...)` inside an `order(...)`
   or the reverse (`order(join(1..3,7..9),20..22)`). A feature has one operator
   for all its pieces, so it is handled as the outer one, with a warning, and
-  saved as read. The one exception is on a circular sequence, when two pieces
-  from different lists meet across the origin and are one piece on the map
-  (`order(join(50..60,95..100),1..3)` on 100 bases): that location is read as
-  the outer operator alone and written so, with a warning that says it was
-  flattened.
+  saved as read. On a circular sequence, two pieces that meet across the
+  origin (`order(join(50..60,95..100),1..3)` on 100 bases) stay two pieces on
+  the map, so the nesting is kept and written as listed; the same goes for
+  `join(>95..100,1..3)`, whose mark is kept.
 - An unknown end, `1..?` or `?..5`. Nobody knows where the feature ends, so
   only its known end is drawn, as one base (`(5.10)..?` is drawn as bases 5
   to 10). It opens with a warning that says so.

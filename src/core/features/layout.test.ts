@@ -525,6 +525,92 @@ describe('a nested join or order follows edits (#478)', () => {
   });
 });
 
+describe('pieces of a nesting that meet across the origin are kept as listed (#492)', () => {
+  const C = 100;
+  const circular = (text: string) => roundTrip(text, 'circular', C);
+
+  it.each([
+    // the pieces lie in different lists
+    'order(join(50..60,95..100),1..3)',
+    'join(order(50..60,95..100),1..3)',
+    'order(join(50..60,95..100),join(1..3,20..30))',
+    'complement(order(join(50..60,95..100),1..3))',
+    // a mark that only a layout can write, on a piece that meets the next
+    'join(>95..100,1..3)',
+    'join(95..<100,1..3)',
+    'order(5..8,>95..100,1..3)',
+    'complement(join(>95..100,1..3))',
+    'join(>95..100,1..3,20..30)',
+    // listed complemented, in transcript order
+    'join(complement(order(1..3,95..100)),complement(50..60))',
+    'join(complement(1..3),complement(>95..100))',
+    // already written as read: nothing changes
+    'order(join(90..100,1..5),20..22)',
+    'order(join(95..100,1..3),50..60)',
+    'join(<95..100,1..>3)',
+  ])('writes %s back as read on a circular sequence', (text) => {
+    expect(circular(text)).toBe(text);
+  });
+
+  it('keeps each piece as a segment of its own and the operator the outer one', () => {
+    const split = parseLocation('order(join(50..60,95..100),1..3)', C, 'circular');
+    expect(split.segments).toEqual([
+      rangeSegment(49, 60),
+      rangeSegment(94, 100),
+      rangeSegment(0, 3),
+    ]);
+    expect(split.joining).toBe('order');
+    expect(split.layout).toBeDefined();
+    expect(split.warnings).toEqual([
+      'join(...) inside order(...): handled as one order(...), saved as read',
+    ]);
+    const marked = parseLocation('join(>95..100,1..3)', C, 'circular');
+    expect(marked.segments).toEqual([rangeSegment(94, 100), rangeSegment(0, 3)]);
+    expect(marked.layout).toBeDefined();
+    expect(marked.warnings.every(isKeptAsReadWarning)).toBe(true);
+  });
+
+  it('keeps the strand and the partial marks', () => {
+    const rev = parseLocation('complement(order(join(50..60,<95..100),1..>3))', C, 'circular');
+    expect(rev.strand).toBe('reverse');
+    expect(rev.segments).toEqual([
+      rangeSegment(49, 60),
+      rangeSegment(94, 100, { partialStart: true }),
+      rangeSegment(0, 3, { partialEnd: true }),
+    ]);
+    expect(circular('complement(order(join(50..60,<95..100),1..>3))')).toBe(
+      'complement(order(join(50..60,<95..100),1..>3))',
+    );
+  });
+
+  it('is written plainly, as a wrapped segment, once the layout stops fitting', () => {
+    const split = parseLocation('order(join(50..60,95..100),1..3)', C, 'circular');
+    const { layout: _layout, ...bare } = split;
+    expect(formatLocation(bare, C, 'circular')).toBe('order(50..60,95..100,1..3)');
+  });
+
+  it('turns over with the sequence and back', () => {
+    for (const text of [
+      'order(join(50..60,95..100),1..3)',
+      'join(>95..100,1..3)',
+      'complement(order(join(50..60,95..100),1..3))',
+    ]) {
+      const p = parseLocation(text, C, 'circular');
+      const layout = p.layout;
+      if (layout === undefined) throw new Error(`no layout for ${text}`);
+      const n = p.segments.length;
+      expect(flipLayout(flipLayout(layout, n), n)).toEqual(layout);
+    }
+  });
+
+  it('changes nothing on a linear sequence', () => {
+    const linear = parseLocation('order(join(50..60,95..100),1..3)', C, 'linear');
+    expect(linear.segments).toHaveLength(3);
+    expect(formatLocation(linear, C, 'linear')).toBe('order(join(50..60,95..100),1..3)');
+    expect(roundTrip('join(>95..100,1..3)', 'linear', C)).toBe('join(>95..100,1..3)');
+  });
+});
+
 describe('flipLayout', () => {
   function flipped(text: string): string {
     const p = parseLocation(text, L, 'linear');

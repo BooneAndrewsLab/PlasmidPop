@@ -357,6 +357,60 @@ describe('a join inside an order, and the reverse, kept as read (#478)', () => {
   });
 });
 
+const ORIGIN_FEATURES = [
+  '     misc_feature    order(join(30..40,55..60),1..3)',
+  '     misc_feature    join(>55..60,1..3)',
+  '     misc_feature    complement(join(>55..60,1..3))',
+  '     misc_feature    join(complement(order(1..3,55..60)),complement(30..40))',
+  '     misc_feature    order(join(55..60,1..3),20..22)',
+];
+
+const ORIGIN_RECORD = recordOf(ORIGIN_FEATURES).replace(' linear ', ' circular ');
+
+describe('a nesting whose pieces meet across the origin, kept as read (#492)', () => {
+  it('writes every location back as read and warns that it is saved as read', () => {
+    const result = parseGenBank(ORIGIN_RECORD);
+    expect(result.warnings.every((w) => w.message.endsWith('saved as read'))).toBe(true);
+    const doc = only(ORIGIN_RECORD);
+    expect(doc.topology).toBe('circular');
+    expect(doc.features.all().map((f) => f.segments.length)).toEqual([3, 2, 2, 3, 2]);
+    const written = writeGenBank(doc);
+    expect(locations(written)).toEqual(locations(ORIGIN_FEATURES.join('\n')));
+    expect(writeGenBank(only(written))).toBe(written);
+  });
+
+  it('is unchanged on a linear record', () => {
+    const linear = recordOf(ORIGIN_FEATURES);
+    expect(locations(writeGenBank(only(linear)))).toEqual(locations(ORIGIN_FEATURES.join('\n')));
+  });
+
+  it('follows an insertion and a new origin, and turns over and back', () => {
+    const doc = only(ORIGIN_RECORD);
+    expect(locations(writeGenBank(doc.insert(0, 'TT')))[0]).toBe(
+      'misc_feature order(join(32..42,57..62),3..5)',
+    );
+    const turned = doc.reverseComplement();
+    const written = writeGenBank(turned);
+    expect(locations(written)[0]).toBe('misc_feature complement(order(58..60,join(1..6,21..31)))');
+    // Turned back, each is as read; a transcript-order spelling comes back
+    // as the equivalent complement(join(...)), as it does on a linear record.
+    const back = locations(writeGenBank(turned.reverseComplement()));
+    expect(back.filter((_, i) => i !== 3)).toEqual(
+      locations(ORIGIN_FEATURES.join('\n')).filter((_, i) => i !== 3),
+    );
+    expect(back[3]).toBe('misc_feature complement(join(30..40,order(1..3,55..60)))');
+    const reread = only(written);
+    // (Not the transcript-order one: its inner order is listed the other way
+    // round once turned, on a linear record too.)
+    const geometry = (d: typeof doc) =>
+      d.features
+        .all()
+        .filter((_, i) => i !== 3)
+        .map((f) => [f.strand, f.joining, f.segments]);
+    expect(geometry(reread)).toEqual(geometry(turned));
+  });
+});
+
 const UNPLACED_FEATURES = [
   '     source          1..60',
   '     gene            AF032048.1:67..345',

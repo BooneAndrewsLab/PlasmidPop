@@ -1,7 +1,7 @@
 # 161. Location layouts: bond, remote, gap, trans-splicing, uncertain or unknown positions, old `<`/`>` forms and negative coordinates kept as read
 
 Issue #466 (follow-up to #463, note 155), the lossless half of #464
-(note 158), and its follow-ups #475, #478, #476 and #477. A feature's model is flat: `strand`, `segments` and `joining`
+(note 158), and its follow-ups #475, #478, #476, #477 and #492. A feature's model is flat: `strand`, `segments` and `joining`
 (`order` or join). Every location syntax that does not fit that triple was
 either skipped at open (bond/site, gap, remote, one-of, uncertain ends) or
 read and written back as something else (trans-splicing, written as a
@@ -122,25 +122,25 @@ sequence are the exception to all of this; see below.)
 
 ## Per syntax (supersedes the table in note 155)
 
-| Syntax                                                                    | Now                                                                                                                     | Model geometry                                                                         |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `bond(a)`, `bond(a,b)`, `site(...)`, `join(bond(a),bond(b))`              | kept, written as read                                                                                                   | one segment per listed residue; `joining: 'order'` (the residues are not one molecule) |
-| remote `ACC.v:a..b` inside a location with a local piece                  | kept, written as read                                                                                                   | the local pieces only                                                                  |
-| `gap(n)`, `gap()`, `gap(unkN)` inside a location with a local piece       | kept, written as read                                                                                                   | the local pieces only                                                                  |
-| trans-spliced `join(complement(a..b),c..d)`                               | kept, written as read; still drawn and translated on the forward strand, with a warning saying so                       | as before                                                                              |
-| uncertain ends `(a.b)..c`, `a..(b.c)`, `one-of(a,b)..c`, `a..one-of(b,c)` | kept, written as read                                                                                                   | the outer bounds (`a..c`)                                                              |
-| a location that is _only_ remote or gap pieces (#478)                     | kept as an `UnplacedFeature` of the record, written as read where it was in the table, with a warning                   | none: it is not a `Feature`                                                            |
-| unknown end `1..?`, `?..5`, `(5.10)..?` (#475)                            | kept, written as read, with a warning that only the known end is drawn                                                  | the known end: one base for a number, its range for `(5.10)`                           |
-| a whole position `(5.10)`, `one-of(5,10)` (#475)                          | kept, written as read, with a warning that the whole range is drawn                                                     | the range it lies in (`5..10`)                                                         |
-| `?..?`, `?`, `one-of(1..5,7..9)`                                          | skipped: no known position, or not a position                                                                           |                                                                                        |
-| trailing `5..12>`, `5<..12`, `5>`, `5<` (#476)                            | kept, written as read                                                                                                   | `5..>12`, `<5..12`, `>5`, `<5`: the same partial marks                                 |
-| `5..<12`, `>5..12`, `5>..12`, `5..12<` (#476)                             | kept, written as read, with a warning that the end lies inside the range                                                | the written bounds (`5..12`), no partial mark at that end                              |
-| `<`/`>` beside a fuzzy `a.b`, a site, `(a.b)`, or twice on one number     | skipped, named                                                                                                          |                                                                                        |
-| negative coordinates on a linear sequence, `-41..73`, `-41..7373` (#477)  | kept, written as read, with a warning that only the part on the sequence is drawn                                       | the part on the record, partial at each edge the feature runs off                      |
-| a range wholly off a linear record inside such a location, `-27..-26`     | kept, written as read (an `off-record` node)                                                                            | none, like a remote piece                                                              |
-| negative coordinates on a circular sequence, `-4..7`, `-9..-3` (#477)     | kept, written as read, with a warning                                                                                   | the position plus the length: `-4..7` is `join(96..100,1..7)` on 100                   |
-| a location wholly off the record, a negative point, `5..-3`               | skipped, named                                                                                                          |                                                                                        |
-| `join(...)` inside `order(...)` and the reverse (#478)                    | kept, written as read, with a warning; flattened as before only where pieces of different lists merge across the origin | as before: one operator, the outer one                                                 |
+| Syntax                                                                    | Now                                                                                                     | Model geometry                                                                         |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `bond(a)`, `bond(a,b)`, `site(...)`, `join(bond(a),bond(b))`              | kept, written as read                                                                                   | one segment per listed residue; `joining: 'order'` (the residues are not one molecule) |
+| remote `ACC.v:a..b` inside a location with a local piece                  | kept, written as read                                                                                   | the local pieces only                                                                  |
+| `gap(n)`, `gap()`, `gap(unkN)` inside a location with a local piece       | kept, written as read                                                                                   | the local pieces only                                                                  |
+| trans-spliced `join(complement(a..b),c..d)`                               | kept, written as read; still drawn and translated on the forward strand, with a warning saying so       | as before                                                                              |
+| uncertain ends `(a.b)..c`, `a..(b.c)`, `one-of(a,b)..c`, `a..one-of(b,c)` | kept, written as read                                                                                   | the outer bounds (`a..c`)                                                              |
+| a location that is _only_ remote or gap pieces (#478)                     | kept as an `UnplacedFeature` of the record, written as read where it was in the table, with a warning   | none: it is not a `Feature`                                                            |
+| unknown end `1..?`, `?..5`, `(5.10)..?` (#475)                            | kept, written as read, with a warning that only the known end is drawn                                  | the known end: one base for a number, its range for `(5.10)`                           |
+| a whole position `(5.10)`, `one-of(5,10)` (#475)                          | kept, written as read, with a warning that the whole range is drawn                                     | the range it lies in (`5..10`)                                                         |
+| `?..?`, `?`, `one-of(1..5,7..9)`                                          | skipped: no known position, or not a position                                                           |                                                                                        |
+| trailing `5..12>`, `5<..12`, `5>`, `5<` (#476)                            | kept, written as read                                                                                   | `5..>12`, `<5..12`, `>5`, `<5`: the same partial marks                                 |
+| `5..<12`, `>5..12`, `5>..12`, `5..12<` (#476)                             | kept, written as read, with a warning that the end lies inside the range                                | the written bounds (`5..12`), no partial mark at that end                              |
+| `<`/`>` beside a fuzzy `a.b`, a site, `(a.b)`, or twice on one number     | skipped, named                                                                                          |                                                                                        |
+| negative coordinates on a linear sequence, `-41..73`, `-41..7373` (#477)  | kept, written as read, with a warning that only the part on the sequence is drawn                       | the part on the record, partial at each edge the feature runs off                      |
+| a range wholly off a linear record inside such a location, `-27..-26`     | kept, written as read (an `off-record` node)                                                            | none, like a remote piece                                                              |
+| negative coordinates on a circular sequence, `-4..7`, `-9..-3` (#477)     | kept, written as read, with a warning                                                                   | the position plus the length: `-4..7` is `join(96..100,1..7)` on 100                   |
+| a location wholly off the record, a negative point, `5..-3`               | skipped, named                                                                                          |                                                                                        |
+| `join(...)` inside `order(...)` and the reverse (#478)                    | kept, written as read, with a warning; pieces that meet across the origin stay separate segments (#492) | as before: one operator, the outer one                                                 |
 
 The old marker forms and negative coordinates were deferred to #476 and #477
 and are decided below.
@@ -226,17 +226,49 @@ did. The tree could already spell the nesting; it is now attached for the
 nesting alone, and the warning says "handled as one order(...), saved as
 read" instead of "flattened".
 
-One case is still flattened. With a layout, two pieces that meet across the
-origin of a circular sequence are merged into one segment only when they are
-plain parts of the same list, on the same strand, listed forwards: that is
-the only merge the writer can undo. Without one, any adjacent pair merges.
-A nested location parsed before this change, so it must give the same
-segments as it did: `parseLocation` merges both ways, and where the counts
-differ (`order(join(50..60,95..100),1..3)` on 100 bases, or the nesting
-listed complemented in transcript order) it attaches no layout and keeps the
-old "flattened" warning. Keeping the layout there would have meant either
-changing a feature that already opens one way or writing two pieces from one
-segment into two different lists.
+One case was still flattened, and #492 settled it. With a layout, two pieces
+that meet across the origin of a circular sequence are merged into one
+segment only when they are plain parts of the same list, on the same strand,
+listed forwards: that is the only merge the writer can undo. Before #492 the
+parse also merged both ways for a location that had parsed before layouts
+kept nesting, and where the counts differed (`order(join(50..60,95..100),1..3)`
+on 100 bases, the nesting listed complemented in transcript order, or
+`join(>95..100,1..3)`) it attached no layout and kept the old "flattened"
+warning, the nested operator or mark dropped.
+
+**The decision (#492): the layout wins over the merge.** Pieces that the
+writer cannot undo a merge of stay separate segments, so
+`order(join(50..60,95..100),1..3)` is three segments (`50..60`, `95..100`,
+`1..3`), one order, with its layout, and is written as read; the warning is the
+ordinary "handled as one order(...), saved as read". Three ways were weighed:
+
+1. **Keep the old flatten.** It keeps the segment count of a location that
+   parsed before, but it drops the nested operator and the mark, which is the
+   loss the whole layout is there to prevent.
+2. **Two leaves for one merged segment** (a first and a second half of a
+   wrapped segment, each in its own list). The segment count would not
+   change, but `layoutFits` ("each leaf's index once"), `flipLayout`, the
+   spelled-end guards and every edit that splits or joins a wrapped segment
+   would each need a half-segment case, for a feature whose geometry is
+   identical either way.
+3. **Do not merge** where a layout is wanted. Built. Two adjacent segments
+   that abut at the origin cover the same bases in the same order as the one
+   wrapped segment: drawing, selection, translation and digests read the
+   segments, and abutting pieces of a join are already how any layout with a
+   spelled or complemented neighbour reads (`join(95..100,1..3>)` has never
+   merged). Only the segment count of these locations changes, and only for
+   the locations that lost information before. A location that round-tripped
+   keeps its segments exactly: plain `join(95..100,1..3)` and nesting whose
+   pieces meet inside one list (`order(join(95..100,1..3),50..60)`) still merge,
+   and a linear record never merged anything.
+
+The "flattened" warnings are gone with the case that raised them.
+
+Not part of this change, found on the way: a transcript-order nesting
+(`join(complement(order(1..3,35..40)),complement(20..30))`) turned over with
+the sequence is written with the inner order listed the other way round to the
+feature's segment order, so read back its segments are in another order (on a
+linear record too). Not changed here.
 
 ## Unknown ends and whole uncertain positions (#475)
 
@@ -306,10 +338,9 @@ back unchanged either way, and the feature opens with a warning that says how
 it is drawn (`INWARD_MARK_WARNING`, a kept-as-read warning).
 
 `>5..12` parsed before, its `>` silently dropped. It gives the same segments
-now, plus the layout. As for nested operators, where the old parse merged it
-with a neighbour across the origin (`join(>95..100,1..3)`), a layout could
-not write that back as listed, so there is none and the mark is dropped, as
-it was.
+now, plus the layout. Where the old parse merged it with a neighbour across
+the origin (`join(>95..100,1..3)`) the two pieces now stay separate segments
+(#492) so the mark is kept and the text written as read.
 
 Reverse complement turns "before" into "after" and swaps the ends
 (`5..<12` on 400 bases becomes `complement(>389..396)`); twice gives the tree

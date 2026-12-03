@@ -116,23 +116,34 @@ describe('parseLocation', () => {
     expect(same.layout).toBeUndefined();
   });
 
-  it('still flattens a nesting whose pieces merge across the origin (#478)', () => {
-    // 95..100 and 1..3 are one segment on a circle, as they always were; the
-    // two lie in different lists, which no layout can write back from one
-    // segment, so the nesting is not kept.
+  it('keeps a nesting whose pieces meet across the origin as listed (#478, #492)', () => {
+    // 95..100 and 1..3 would be one segment on a circle, but they lie in
+    // different lists, which no layout can write back from one segment. They
+    // stay two segments, so the nesting is kept and written as read.
     const split = parseLocation('order(join(50..60,95..100),1..3)', L, 'circular');
-    expect(split.segments).toEqual([rangeSegment(49, 60), rangeSegment(94, 103)]);
-    expect(split.layout).toBeUndefined();
-    expect(split.warnings).toEqual(['join(...) inside order(...) flattened into the order']);
-    expect(formatLocation(split, L, 'circular')).toBe('order(50..60,95..100,1..3)');
+    expect(split.segments).toEqual([
+      rangeSegment(49, 60),
+      rangeSegment(94, 100),
+      rangeSegment(0, 3),
+    ]);
+    expect(split.layout).toBeDefined();
+    expect(split.warnings).toEqual([
+      'join(...) inside order(...): handled as one order(...), saved as read',
+    ]);
+    expect(formatLocation(split, L, 'circular')).toBe('order(join(50..60,95..100),1..3)');
     // Listed complemented, in transcript order: the same.
     const turned = parseLocation(
       'join(complement(order(1..3,95..100)),complement(50..60))',
       L,
       'circular',
     );
-    expect(turned.layout).toBeUndefined();
-    expect(turned.warnings).toEqual(['order(...) inside join(...) treated as join(...)']);
+    expect(turned.layout).toBeDefined();
+    expect(turned.warnings).toEqual([
+      'order(...) inside join(...): handled as one join(...), saved as read',
+    ]);
+    expect(formatLocation(turned, L, 'circular')).toBe(
+      'join(complement(order(1..3,95..100)),complement(50..60))',
+    );
     // Merged inside one list, the nesting is kept.
     const within = parseLocation('order(join(95..100,1..3),50..60)', L, 'circular');
     expect(within.segments).toEqual([rangeSegment(94, 103), rangeSegment(49, 60)]);
@@ -333,15 +344,20 @@ describe('formatLocation', () => {
     // It parsed before, its mark dropped: the same segments, now with a layout.
     expect(segs('>5..12').segments).toEqual(segs('5..12').segments);
     expect(segs('>5..>12').segments).toEqual(segs('5..>12').segments);
-    // Merged across the origin with the next piece, as it was: no layout can
-    // write that back as listed, so there is none and no warning.
+    // Meeting the next piece across the origin, it is kept: the two stay
+    // separate segments, so the mark is written where it was read (#492).
     const merged = parseLocation('join(>95..100,1..3)', L, 'circular');
-    expect(merged.segments).toEqual([rangeSegment(94, 103)]);
-    expect(merged.layout).toBeUndefined();
-    expect(merged.warnings).toEqual([]);
-    expect(parseLocation('join(complement(1..3),complement(>95..100))', L, 'circular')).toEqual(
-      parseLocation('join(complement(1..3),complement(95..100))', L, 'circular'),
-    );
+    expect(merged.segments).toEqual([rangeSegment(94, 100), rangeSegment(0, 3)]);
+    expect(merged.layout).toBeDefined();
+    expect(formatLocation(merged, L, 'circular')).toBe('join(>95..100,1..3)');
+    expect(merged.warnings.every(isKeptAsReadWarning)).toBe(true);
+    expect(
+      formatLocation(
+        parseLocation('join(complement(1..3),complement(>95..100))', L, 'circular'),
+        L,
+        'circular',
+      ),
+    ).toBe('join(complement(1..3),complement(>95..100))');
     // The forms that were never read keep their pieces apart.
     expect(parseLocation('join(95..100,1..3>)', L, 'circular').segments).toHaveLength(2);
   });

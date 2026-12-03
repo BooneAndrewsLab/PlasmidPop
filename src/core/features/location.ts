@@ -457,25 +457,11 @@ interface Extras {
   offRecord: boolean;
 }
 
-/**
- * The warning for a join nested in an order (or the reverse) that could not
- * be kept, and the one for the same location when its layout keeps it (#478).
- */
+/** The warning for a join nested in an order (or the reverse), which the layout keeps (#478). */
 const NESTED_WARNINGS = {
-  order: {
-    flattened: 'join(...) inside order(...) flattened into the order',
-    kept: 'join(...) inside order(...): handled as one order(...), saved as read',
-  },
-  join: {
-    flattened: 'order(...) inside join(...) treated as join(...)',
-    kept: 'order(...) inside join(...): handled as one join(...), saved as read',
-  },
+  order: 'join(...) inside order(...): handled as one order(...), saved as read',
+  join: 'order(...) inside join(...): handled as one join(...), saved as read',
 } as const;
-
-function keptNestedWarning(warning: string): string {
-  for (const w of Object.values(NESTED_WARNINGS)) if (warning === w.flattened) return w.kept;
-  return warning;
-}
 
 function isJoinOrOrder(node: LocNode): boolean {
   return node.kind === 'list' && (node.operator === 'join' || node.operator === 'order');
@@ -486,8 +472,8 @@ function isJoinOrOrder(node: LocNode): boolean {
  * location is made of (under any outer `complement`), whose operator becomes
  * the feature's `joining`; a join or order of the other kind nested inside it
  * cannot be kept in the segments, since a feature has one operator for all of
- * them, and is flattened into it with a warning. The layout keeps the nesting
- * for writing where it can (`parseLocation`).
+ * them, and is handled as the outer one, with a warning. The layout keeps the
+ * nesting for writing (`parseLocation`).
  */
 function flatten(
   node: LocNode,
@@ -511,7 +497,7 @@ function flatten(
         top.operator !== node.operator
       ) {
         extras.nested = true;
-        warnings.push(NESTED_WARNINGS[top.operator === 'order' ? 'order' : 'join'].flattened);
+        warnings.push(NESTED_WARNINGS[top.operator === 'order' ? 'order' : 'join']);
       }
       for (const part of node.parts) flatten(part, complemented, node, top, out, warnings, extras);
       return;
@@ -799,7 +785,7 @@ export function parseLocation(
     throw e instanceof LocationError ? classifyFailure(text, e) : e;
   }
   root = placeOffRecord(root, text, seqLength, topology);
-  let warnings: string[] = [];
+  const warnings: string[] = [];
   const parts: FlatPart[] = [];
   const extras: Extras = { verbatim: null, operator: false, nested: false, offRecord: false };
   let strand: Strand = 'forward';
@@ -889,20 +875,11 @@ export function parseLocation(
     topology === 'circular'
       ? mergeOriginSpanning(raw, seqLength, may)
       : { segments: raw, into: raw.map((_, k) => k) };
-  let laidOut = needsLayout || parsedBefore;
-  let merged = mergedWith(laidOut ? mayMerge : () => true);
-  if (parsedBefore && !needsLayout) {
-    // This location parsed before a layout could keep it, and must give the
-    // same segments now. Where they merged two pieces across the origin that
-    // a layout could not write back as listed, there is no layout: the
-    // nesting is flattened and the mark dropped, as they were.
-    const flat = mergedWith(() => true);
-    if (flat.segments.length !== merged.segments.length) {
-      laidOut = false;
-      merged = flat;
-    }
-  }
-  if (laidOut && extras.nested) warnings = warnings.map(keptNestedWarning);
+  // A nesting or an old mark whose pieces meet across the origin keeps them
+  // as the separate segments they are listed as (#492), so the layout can
+  // write each in its own list; the merge stays for a plain location.
+  const laidOut = needsLayout || parsedBefore;
+  const merged = mergedWith(laidOut ? mayMerge : () => true);
   if (laidOut && parts.some((p) => hasInwardMark(p.node))) warnings.push(INWARD_MARK_WARNING);
   const segments = merged.segments;
   const joining: SegmentJoining | undefined =
