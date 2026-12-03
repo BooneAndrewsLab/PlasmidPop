@@ -510,6 +510,14 @@ nothing has been typed into gives its tab up to the next file you open.
   history: reopening it brings both back (see
   [History](13-history.md#after-a-reload)). (`Ctrl+W` is the browser's, and
   closes PlasmidPop itself.)
+- To close several tabs at once, right-click a tab (on a phone, the **▾** at
+  the right end of the strip, which acts on the tab in front): **Close tab**,
+  **Close other tabs**, **Close tabs to the right**, **Close all tabs** and
+  **Close unkept tabs**, the usual tidy-up after a cloning run. Closing only
+  closes tabs: nothing is removed from storage. If a tab being closed has a
+  dot (changes not downloaded), you are asked first; the work stays in this
+  browser either way. **Close tab** closes without asking, like the **×**.
+  The menus have no keyboard shortcut of their own beyond `Alt+W`.
 - The **Files** tab at the left is the start screen with the recent files;
   the logo and **File ▸ Show files** go there too. The other tabs stay open
   behind it, and entries that are open in a tab are marked **open**.

@@ -1,9 +1,11 @@
 import { type DragEvent, useEffect, useRef, useState } from 'react';
 
+import { type TabCloseAction, type TabInfo, dirtyAmong, tabsToClose } from '../tabClose';
 import { type DocumentState, editorStore, isDirty } from '../state/editorStore';
 import { PHONE_QUERY } from '../state/layout';
 import { useEditorState } from '../state/useEditorStore';
 import { useMediaQuery } from './useMediaQuery';
+import { useMenu } from './useMenu';
 
 /**
  * One tab per open document under the toolbar, with the file list as a
@@ -12,6 +14,8 @@ import { useMediaQuery } from './useMediaQuery';
  * another. It stays up with no document open, so the file list and the
  * Bench can always be reached. Closing a tab keeps the document in local
  * storage, like Show files always has. The phone reader has no Bench (item 49).
+ * A right click on a tab, and a small menu at the strip's end, close several
+ * tabs at once (#490).
  */
 export function DocumentTabs() {
   const { documents, documentId, front, shelf, shelfUndo } = useEditorState();
@@ -30,6 +34,22 @@ export function DocumentTabs() {
   const [drag, setDrag] = useState<{ readonly id: string; readonly gap: number | null } | null>(
     null,
   );
+  // The close menu opened on a tab by a right click (or a long press), and
+  // a bulk close waiting for its answer because a tab holds unsent edits.
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [asking, setAsking] = useState<{ ids: readonly string[]; dirty: number } | null>(null);
+  const infos: readonly TabInfo[] = documents.map((d) => ({
+    id: d.documentId,
+    unkept: d.scratch,
+    dirty: isDirty(d),
+  }));
+  const run = (action: TabCloseAction, target: string | null): void => {
+    const ids = tabsToClose(action, infos, target);
+    if (ids.length === 0) return;
+    const dirty = action === 'tab' ? 0 : dirtyAmong(infos, ids);
+    if (dirty > 0) setAsking({ ids, dirty });
+    else closeTabs(ids);
+  };
   // On a desktop the strip is always there, so closing the last tab does not
   // take Files and the Bench away with it. The phone reader has no Bench and
   // shows the strip only while a document is open (item 15).
@@ -98,6 +118,9 @@ export function DocumentTabs() {
             onDragEnd={() => {
               setDrag(null);
             }}
+            onMenu={(x, y) => {
+              setMenu({ id: d.documentId, x, y });
+            }}
           />
         ))}
       </div>
@@ -112,7 +135,222 @@ export function DocumentTabs() {
       >
         +
       </button>
+      <CloseMenu infos={infos} target={front === 'document' ? documentId : null} onChoose={run} />
+      {menu !== null && (
+        <TabContextMenu
+          menu={menu}
+          infos={infos}
+          onChoose={(action) => {
+            setMenu(null);
+            run(action, menu.id);
+          }}
+          onClose={() => {
+            setMenu(null);
+          }}
+        />
+      )}
+      {asking !== null && (
+        <ConfirmClose
+          count={asking.ids.length}
+          dirty={asking.dirty}
+          onCancel={() => {
+            setAsking(null);
+          }}
+          onConfirm={() => {
+            closeTabs(asking.ids);
+            setAsking(null);
+          }}
+        />
+      )}
     </nav>
+  );
+}
+
+function closeTabs(ids: readonly string[]): void {
+  if (ids.length === 1) editorStore.closeDocument(ids[0]);
+  else editorStore.closeDocuments(ids);
+}
+
+const ITEMS: readonly (readonly [TabCloseAction, string, string])[] = [
+  ['tab', 'Close tab', 'Close this tab'],
+  ['others', 'Close other tabs', 'Close every tab but this one'],
+  ['right', 'Close tabs to the right', 'Close the tabs after this one'],
+  ['all', 'Close all tabs', 'Close every document tab'],
+  ['unkept', 'Close unkept tabs', 'Close the tabs of unkept documents (they stay stored)'],
+];
+
+/** Whether an action has anything to close from this tab. */
+function available(action: TabCloseAction, infos: readonly TabInfo[], target: string | null) {
+  return tabsToClose(action, infos, target).length > 0;
+}
+
+function CloseItems({
+  infos,
+  target,
+  onChoose,
+}: {
+  readonly infos: readonly TabInfo[];
+  readonly target: string | null;
+  readonly onChoose: (action: TabCloseAction) => void;
+}) {
+  return (
+    <>
+      {ITEMS.map(([action, label, tip]) => (
+        <button
+          key={action}
+          type="button"
+          role="menuitem"
+          className="menu__item"
+          data-tip={tip}
+          disabled={!available(action, infos, target)}
+          onClick={() => {
+            onChoose(action);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </>
+  );
+}
+
+/** The small menu at the end of the strip, acting on the tab in front. */
+function CloseMenu({
+  infos,
+  target,
+  onChoose,
+}: {
+  readonly infos: readonly TabInfo[];
+  readonly target: string | null;
+  readonly onChoose: (action: TabCloseAction, target: string | null) => void;
+}) {
+  const { open, toggle, close, ref } = useMenu();
+  return (
+    <div className="menu doctabs__more" ref={ref}>
+      <button
+        type="button"
+        className="doctabs__new"
+        data-tip="Close several tabs at once"
+        aria-label="Close several tabs"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        ▾
+      </button>
+      {open && (
+        <div className="menu__list doctabs__menu" role="menu" aria-label="Close several tabs">
+          <CloseItems
+            infos={infos}
+            target={target}
+            onChoose={(action) => {
+              close();
+              onChoose(action, target);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The menu a right click on a tab opens, at the pointer. */
+function TabContextMenu({
+  menu,
+  infos,
+  onChoose,
+  onClose,
+}: {
+  readonly menu: { readonly id: string; readonly x: number; readonly y: number };
+  readonly infos: readonly TabInfo[];
+  readonly onChoose: (action: TabCloseAction) => void;
+  readonly onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+    const away = (e: MouseEvent): void => {
+      if (ref.current !== null && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    window.addEventListener('resize', onClose);
+    window.addEventListener('blur', onClose);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+      window.removeEventListener('resize', onClose);
+      window.removeEventListener('blur', onClose);
+    };
+  }, [onClose]);
+  // Kept inside the window: a tab at the right edge would open it off-screen.
+  const left = Math.max(8, Math.min(menu.x, window.innerWidth - 240));
+  const top = Math.max(8, Math.min(menu.y, window.innerHeight - 200));
+  return (
+    <div
+      ref={ref}
+      className="menu__list doctabs__menu doctabs__menu--context"
+      role="menu"
+      aria-label="Tab"
+      style={{ left, top }}
+    >
+      <CloseItems infos={infos} target={menu.id} onChoose={onChoose} />
+    </div>
+  );
+}
+
+function ConfirmClose({
+  count,
+  dirty,
+  onCancel,
+  onConfirm,
+}: {
+  readonly count: number;
+  readonly dirty: number;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancel.current?.focus();
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onCancel();
+    };
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('keydown', esc);
+    };
+  }, [onCancel]);
+  return (
+    <div className="dialog-backdrop">
+      <div
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="close-tabs-title"
+        aria-describedby="close-tabs-body"
+      >
+        <h2 id="close-tabs-title" className="dialog__title">
+          Close {count} tabs?
+        </h2>
+        <p id="close-tabs-body" className="dialog__body">
+          {dirty === 1 ? '1 of them has' : `${String(dirty)} of them have`} changes that were not
+          downloaded (the dot after the name). Closing keeps the work in this browser, under Recent
+          files, but it is not in a file until you download it.
+        </p>
+        <div className="dialog__actions">
+          <button ref={cancel} type="button" className="button" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="button button--primary" onClick={onConfirm}>
+            Close tabs
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -129,6 +367,8 @@ interface TabProps {
   readonly onDragOver: (after: boolean) => void;
   readonly onDrop: () => void;
   readonly onDragEnd: () => void;
+  /** The close menu was asked for at this point (right click or long press). */
+  readonly onMenu: (x: number, y: number) => void;
 }
 
 /** The MIME type a dragged tab carries, so nothing else dropped here is taken for one. */
@@ -142,6 +382,7 @@ function DocumentTab({
   onDragOver,
   onDrop,
   onDragEnd,
+  onMenu,
 }: TabProps) {
   const name = state.history.present.name;
   const dirty = isDirty(state);
@@ -169,6 +410,10 @@ function DocumentTab({
         onDrop();
       }}
       onDragEnd={onDragEnd}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
     >
       <button
         type="button"

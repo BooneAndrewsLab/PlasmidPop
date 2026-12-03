@@ -2495,6 +2495,31 @@ button {
   cursor: pointer;
 }
 
+.doctabs__more {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+}
+
+.doctabs__more .doctabs__new {
+  font-size: 12px;
+}
+
+.doctabs__menu {
+  z-index: 40;
+}
+
+/* A right click's menu sits at the pointer, outside the strip that scrolls. */
+.doctabs__menu--context {
+  position: fixed;
+  right: auto;
+}
+
+.doctabs__menu .menu__item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .doctabs__new:hover {
   background: var(--surface-3);
   color: var(--ink);
@@ -5058,6 +5083,15 @@ button {
   .doctabs__close {
     width: 28px;
     height: 28px;
+  }
+
+  .doctabs__menu .menu__item {
+    min-height: 40px;
+    align-items: center;
+  }
+
+  .doctabs__new {
+    width: 40px;
   }
 
   .map-view__control {
