@@ -6,6 +6,7 @@ import {
   parseInline,
   parseMarkdown,
   plainText,
+  isSafeHref,
   tutorialLinkTarget,
 } from './markdown';
 
@@ -180,5 +181,47 @@ describe('helpers', () => {
     expect(blocks).toHaveLength(1);
     expect(blocks[0]?.kind === 'list' && blocks[0].items).toHaveLength(3);
     expect(parseMarkdown('- a\n\n- b\n')).toHaveLength(1);
+  });
+});
+
+describe('isSafeHref', () => {
+  it('accepts http, https and mailto, in any case', () => {
+    for (const h of [
+      'https://example.org/a?b=c#d',
+      'http://example.org',
+      'HTTPS://EXAMPLE.ORG',
+      'mailto:a@b.org',
+      '  https://example.org',
+    ]) {
+      expect(isSafeHref(h), h).toBe(true);
+    }
+  });
+
+  it('rejects script and data schemes, however they are written', () => {
+    for (const h of [
+      'javascript:alert(1)',
+      'JavaScript:alert(1)',
+      'JAVASCRIPT:alert(1)',
+      '  javascript:alert(1)',
+      '\tjavascript:alert(1)',
+      'java\tscript:alert(1)',
+      'java\nscript:alert(1)',
+      'java\r\nscript:alert(1)',
+      'jav\u0000ascript:alert(1)',
+      '\u0001javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'DATA:text/html;base64,AAAA',
+      'vbscript:msgbox(1)',
+      'file:///etc/passwd',
+      'ftp://example.org',
+    ]) {
+      expect(isSafeHref(h), JSON.stringify(h)).toBe(false);
+    }
+  });
+
+  it('rejects protocol-relative and other unknown targets', () => {
+    for (const h of ['//evil.example', '\\\\evil.example', '/abs/path', 'page.html', '', 'x:y']) {
+      expect(isSafeHref(h), h).toBe(false);
+    }
   });
 });

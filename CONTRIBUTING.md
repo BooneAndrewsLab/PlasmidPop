@@ -44,6 +44,9 @@ npm run dev
 4. Keep the user guide in step: any change a user can notice updates the
    relevant page in `docs/guide/` in the same commit (and
    `docs/guide/14-shortcuts.md` if a key binding changes).
+   Guide and tutorial links are http(s), mailto, `#anchor` or relative
+   `.md` pages only; the app renders any other scheme (`javascript:`, `data:`)
+   as plain text.
 5. Run the full check, and make sure it passes:
 
    ```sh

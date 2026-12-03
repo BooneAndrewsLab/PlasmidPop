@@ -5,6 +5,7 @@ import {
   type Inline,
   anchorTarget,
   guideLinkTarget,
+  isSafeHref,
   tutorialLinkTarget,
   headingSlug,
   parseMarkdown,
@@ -93,6 +94,10 @@ function renderInlines(
               {renderInlines(node.children, onNavigate, onAnchor)}
             </a>
           );
+        }
+        // Anything but http(s) and mailto (`javascript:`, `data:`, …) is text.
+        if (!isSafeHref(node.href)) {
+          return <span key={i}>{renderInlines(node.children, onNavigate, onAnchor)}</span>;
         }
         return (
           <a key={i} href={node.href} target="_blank" rel="noreferrer">

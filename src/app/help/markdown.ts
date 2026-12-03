@@ -324,3 +324,18 @@ export function tutorialLinkTarget(href: string): string | null {
   const m = /^\.\.\/tutorials\/([\w-]+)\.md(?:#.*)?$/.exec(href);
   return m === null ? null : (m[1] ?? null);
 }
+
+/**
+ * Whether an external link's href may become an `<a>`: only http(s) and
+ * mailto. Anything else (`javascript:`, `data:`, `vbscript:`, a
+ * protocol-relative `//host`, an unknown relative path) is shown as plain
+ * text. Browsers drop tabs, newlines and other control characters and leading
+ * spaces before reading the scheme, so they are dropped here too, otherwise
+ * `java\tscript:` would pass. Anchors and guide/tutorial links are handled
+ * before this and never reach it.
+ */
+export function isSafeHref(href: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  const cleaned = href.replace(/[\u0000- \u007f-\u009f]/g, '');
+  return /^(?:https?|mailto):/i.test(cleaned);
+}
