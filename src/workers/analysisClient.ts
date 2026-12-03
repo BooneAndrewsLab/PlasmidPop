@@ -29,6 +29,8 @@ import {
   type Range,
   type RecodeOptions,
   type RecodeResult,
+  type SecondaryQuery,
+  type SecondaryScan,
   type Seguid,
   type StrandedAlignment,
   type Topology,
@@ -390,6 +392,23 @@ export class AnalysisClient {
       throw res.uncaught === true ? new AnalysisWorkerError(res.message) : new Error(res.message);
     if (res.kind !== 'designPrimers') throw new Error('Unexpected analysis response');
     return res.pairs;
+  }
+
+  /**
+   * Secondary PCR products of each query's primers on the template, in the
+   * worker (#364, item 160): one scan per query, in order.
+   */
+  async secondaryProducts(
+    sequence: string,
+    topology: Topology,
+    queries: readonly SecondaryQuery[],
+    long: LongRequestOptions = {},
+  ): Promise<SecondaryScan[]> {
+    const res = await this.send({ kind: 'secondaryProducts', sequence, topology, queries }, long);
+    if (res.kind === 'error')
+      throw res.uncaught === true ? new AnalysisWorkerError(res.message) : new Error(res.message);
+    if (res.kind !== 'secondaryProducts') throw new Error('Unexpected analysis response');
+    return res.scans;
   }
 
   /** Mutagenesis primers for replacing `range` of `template` with `replacement` (#358). */

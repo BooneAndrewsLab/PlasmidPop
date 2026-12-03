@@ -39,6 +39,8 @@ import {
   type Range,
   type RecodeOptions,
   type RecodeResult,
+  type SecondaryQuery,
+  type SecondaryScan,
   type Seguid,
   type SeqDocument,
   type Strand,
@@ -180,6 +182,14 @@ export type AnalysisRequest =
       readonly replacement: string;
       readonly method: MutagenesisMethod;
       readonly options: MutagenesisOptions;
+    }
+  | {
+      /** Secondary PCR products of one or more primer pairs on a template (#364, item 160). */
+      readonly id: number;
+      readonly kind: 'secondaryProducts';
+      readonly sequence: string;
+      readonly topology: Topology;
+      readonly queries: readonly SecondaryQuery[];
     }
   | {
       /** One construct of a cloning batch: an insert into a vector, by one recipe (#360). */
@@ -354,6 +364,7 @@ export type AnalysisResponse =
   | { readonly id: number; readonly kind: 'checksum'; readonly checksum: Seguid | null }
   | { readonly id: number; readonly kind: 'checkPrimers'; readonly design: CheckDesign }
   | { readonly id: number; readonly kind: 'designPrimers'; readonly pairs: PrimerPair[] }
+  | { readonly id: number; readonly kind: 'secondaryProducts'; readonly scans: SecondaryScan[] }
   | {
       readonly id: number;
       readonly kind: 'designMutagenesis';

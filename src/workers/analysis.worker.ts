@@ -25,6 +25,7 @@ import {
   moleculeChecksumAsync,
   recodeSlots,
   resolveVectorRegion,
+  scanSecondaryProducts,
   scanForCloningNow,
   setActiveEnzymeSet,
 } from '@/core';
@@ -239,6 +240,12 @@ export function handleAnalysisRequest(
           id: req.id,
           kind: 'designPrimers',
           pairs: designPrimers(req.sequence, req.topology, req.target, req.options),
+        };
+      case 'secondaryProducts':
+        return {
+          id: req.id,
+          kind: 'secondaryProducts',
+          scans: scanSecondaryProducts(req.sequence, req.topology, req.queries),
         };
       case 'designMutagenesis': {
         const { mutant, ...rest } = designMutagenesis(

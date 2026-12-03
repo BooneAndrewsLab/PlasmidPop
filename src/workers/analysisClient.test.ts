@@ -5,6 +5,8 @@ import {
   designMutagenesis,
   designPrimers,
   range,
+  reverseComplement,
+  scanSecondaryProducts,
   type EnzymeSites,
   NUCLEASES,
   SeqDocument,
@@ -53,6 +55,32 @@ describe('AnalysisClient (inline fallback)', () => {
     expect(result.hits.map((h) => [h.primerId, h.name, h.range.start, h.strand])).toEqual([
       ['f', 'fwd', 5, 'forward'],
     ]);
+  });
+
+  it('predicts secondary products without a worker, one scan per query (#364)', async () => {
+    const doc = parseSequenceFile(pBR322, 'J01749.gb').documents[0];
+    if (doc === undefined) throw new Error('no pBR322');
+    const text = doc.sequence.toString().toUpperCase();
+    const forward = text.slice(1000, 1022);
+    const reverse = reverseComplement(text.slice(1500, 1522));
+    const primers = [
+      { name: 'F', sequence: forward },
+      { name: 'R', sequence: reverse },
+    ];
+    const scans = await client.secondaryProducts(text, 'circular', [
+      { primers },
+      { primers, maxProduct: 100 },
+      { primers: [] },
+    ]);
+    expect(scans).toEqual(
+      scanSecondaryProducts(text, 'circular', [
+        { primers },
+        { primers, maxProduct: 100 },
+        { primers: [] },
+      ]),
+    );
+    expect(scans.map((s) => s.products.map((p) => p.length))).toEqual([[522], [], []]);
+    expect(scans[0]?.products[0]?.standard).toBe(true);
   });
 
   it('designs clone-check primers without a worker, with the bands pcr gives (#311)', async () => {
