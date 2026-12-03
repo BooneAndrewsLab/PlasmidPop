@@ -363,7 +363,14 @@ export function narrowedAtTip(
 
 /** `feature` with `origin` as its record, or with none. */
 export function withOrigin(feature: Feature, origin: FeatureOrigin | null): Feature {
-  if (origin !== null) return { ...feature, origin };
+  if (origin !== null) {
+    // A piece is not the feature its layout spells (item 161): two pieces of
+    // a feature with a remote exon must not both claim it. The whole one put
+    // back together gets it again from `origin.whole`.
+    if (feature.layout === undefined) return { ...feature, origin };
+    const { layout: _layout, ...rest } = feature;
+    return { ...rest, origin };
+  }
   if (feature.origin === undefined) return feature;
   const { origin: _dropped, ...rest } = feature;
   return rest;

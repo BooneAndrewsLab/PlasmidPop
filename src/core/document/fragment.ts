@@ -1,4 +1,10 @@
-import { type Feature, type Qualifier, type Segment, type Strand } from '../features';
+import {
+  type Feature,
+  type Qualifier,
+  type Segment,
+  type Strand,
+  isLocationLayout,
+} from '../features';
 import { type Range } from '../range';
 import { type StyleRun, isBaseStyle } from './baseStyles';
 import { type Alphabet, AlphabetMismatchError, assertValidResidues, isAlphabet } from '../sequence';
@@ -149,9 +155,10 @@ function isIndex(value: unknown, max: number): value is number {
 
 function readFeature(value: unknown, length: number): Feature | null {
   if (!isRecord(value)) return null;
-  const { id, type, name, strand, segments, qualifiers, joining } = value;
+  const { id, type, name, strand, segments, qualifiers, joining, layout } = value;
   if (typeof id !== 'string' || typeof type !== 'string' || typeof name !== 'string') return null;
   if (joining !== undefined && joining !== 'order') return null;
+  if (layout !== undefined && !isLocationLayout(layout)) return null;
   if (!isStrand(strand) || !Array.isArray(segments) || !Array.isArray(qualifiers)) return null;
   const segs: Segment[] = [];
   for (const s of segments) {
@@ -167,9 +174,16 @@ function readFeature(value: unknown, length: number): Feature | null {
     if (typeof v !== 'string' && v !== null) return null;
     quals.push({ name: q['name'], value: v });
   }
-  return joining === 'order'
-    ? { id, type, name, strand, segments: segs, joining, qualifiers: quals }
-    : { id, type, name, strand, segments: segs, qualifiers: quals };
+  return {
+    id,
+    type,
+    name,
+    strand,
+    segments: segs,
+    ...(joining === 'order' ? { joining } : {}),
+    ...(layout === undefined ? {} : { layout }),
+    qualifiers: quals,
+  };
 }
 
 function isStrand(value: unknown): value is Strand {

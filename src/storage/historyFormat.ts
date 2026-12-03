@@ -10,6 +10,7 @@ import {
   type Topology,
   cleanStateName,
   isLineageNode,
+  isLocationLayout,
   readStyles,
 } from '@/core';
 
@@ -213,6 +214,8 @@ export function isStoredFeature(v: unknown): v is Feature {
     v['segments'].every(isSegment) &&
     // Absent before #95, and for every join(...) since.
     (v['joining'] === undefined || v['joining'] === 'order') &&
+    // Absent before item 161, and for every location the segments spell.
+    (v['layout'] === undefined || isLocationLayout(v['layout'])) &&
     Array.isArray(v['qualifiers']) &&
     v['qualifiers'].every(isQualifier)
   );

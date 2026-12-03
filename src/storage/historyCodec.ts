@@ -16,6 +16,7 @@ import {
   SeqDocument,
   endsEqual,
   isValidResidues,
+  layoutEqual,
   methylationEqual,
   reverseComplement,
 } from '@/core';
@@ -219,6 +220,8 @@ function copyFeature(f: Feature): Feature {
     strand: f.strand,
     segments: f.segments.map(copySegment),
     ...(f.joining === 'order' ? { joining: 'order' } : {}),
+    // Plain, immutable data: shared rather than copied.
+    ...(f.layout === undefined ? {} : { layout: f.layout }),
     qualifiers: f.qualifiers.map((q) => ({ name: q.name, value: q.value })),
   };
 }
@@ -286,6 +289,7 @@ function featureEqual(a: Feature, b: Feature): boolean {
     a.name === b.name &&
     a.strand === b.strand &&
     a.joining === b.joining &&
+    layoutEqual(a.layout, b.layout) &&
     a.segments.length === b.segments.length &&
     a.segments.every((s, i) => {
       const t = b.segments[i];

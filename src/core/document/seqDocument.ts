@@ -8,8 +8,10 @@ import {
   basesLostFromReadingStart,
   closeSiteOnCircle,
   eachSegment,
+  flipLayout,
   flipSegment,
   flipStrand,
+  layoutFits,
   markReadingEndLost,
   moveFeature,
   rotateSegment,
@@ -487,12 +489,15 @@ export class SeqDocument {
       sequence: Rope.from(reverseComplement(doc.sequence.toString())),
       styles: doc.styles.reverse(length),
       features: doc.features.map((f) =>
-        moveFeature(f, doc, doc, (loc) => ({
-          strand: flipStrand(loc.strand),
-          segments: [...loc.segments]
-            .reverse()
-            .map((seg) => flipSegment(seg, length, doc.topology)),
-        })),
+        flippedLayout(
+          f,
+          moveFeature(f, doc, doc, (loc) => ({
+            strand: flipStrand(loc.strand),
+            segments: [...loc.segments]
+              .reverse()
+              .map((seg) => flipSegment(seg, length, doc.topology)),
+          })),
+        ),
       ),
     });
   }
@@ -815,6 +820,18 @@ function withCase(text: string, mode: CaseMode): string {
     out += ch === upper ? ch.toLowerCase() : upper;
   }
   return out;
+}
+
+/**
+ * `moved`, `before` turned over with the whole sequence, with its layout
+ * turned too (item 161), or without it when it no longer fitted `before`.
+ */
+function flippedLayout(before: Feature, moved: Feature | null): Feature | null {
+  if (moved?.layout === undefined) return moved;
+  const { layout, ...rest } = moved;
+  return layoutFits(layout, before)
+    ? { ...rest, layout: flipLayout(layout, moved.segments.length) }
+    : rest;
 }
 
 function validateFeature(feature: Feature, seqLength: number, topology: Topology): void {

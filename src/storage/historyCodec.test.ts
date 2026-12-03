@@ -3,6 +3,8 @@ import {
   History,
   SeqDocument,
   createFeature,
+  formatLocation,
+  parseLocation,
   rangeSegment,
   siteSegment,
   typingRun,
@@ -167,6 +169,38 @@ describe('encodeHistory / decodeHistory', () => {
     const back = roundTrip(row).history;
     expect(back.stateAt(1)?.getFeature('split')?.joining).toBe('order');
     expect(back.present.getFeature('split')?.joining).toBeUndefined();
+  });
+
+  it('stores a location layout and its removal as edits of that feature (item 161)', () => {
+    const parsed = parseLocation('join(1001..1100,AF032048.1:67..345)', 2000, 'circular');
+    const laid = plasmid.updateFeature('split', {
+      segments: parsed.segments,
+      layout: parsed.layout,
+    });
+    const plain = laid.updateFeature('split', { layout: undefined });
+    const h = History.create(plasmid, { at: 0 })
+      .push(laid, 'Edit feature', 1)
+      .push(plain, 'Edit feature', 2);
+    const row = encodeHistory('d', input(h));
+    expect(row !== null && isStoredHistory(structuredClone(row))).toBe(true);
+    const back = roundTrip(row).history;
+    const at1 = back.stateAt(1)?.getFeature('split');
+    expect(at1?.layout).toEqual(parsed.layout);
+    expect(at1 === undefined ? '' : formatLocation(at1, 2000, 'circular')).toBe(
+      'join(1001..1100,AF032048.1:67..345)',
+    );
+    expect(back.present.getFeature('split')?.layout).toBeUndefined();
+  });
+
+  it('refuses a stored feature whose layout is malformed', () => {
+    const row = encodeHistory('d', input(History.create(plasmid, { at: 0 })));
+    const broken = structuredClone(row) as unknown as {
+      base: { features: { layout?: unknown }[] };
+    };
+    const first = broken.base.features[0];
+    if (first === undefined) throw new Error('no feature');
+    first.layout = { strand: 'forward', root: { kind: 'list', operator: 'join', parts: [] } };
+    expect(isStoredHistory(broken)).toBe(false);
   });
 
   it('keeps the name, topology, description, ends and host of every state', () => {

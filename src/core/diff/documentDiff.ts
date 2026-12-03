@@ -6,6 +6,7 @@ import {
   type SequenceSpace,
   createFeature,
   eachSegment,
+  layoutEqual,
   moveFeature,
 } from '../features';
 import { type SeqDocument } from '../document';
@@ -647,6 +648,7 @@ function sameFeature(
     before.name === after.name &&
     before.strand === after.strand &&
     before.joining === after.joining &&
+    layoutEqual(before.layout, after.layout) &&
     sameQualifiers(qualifiersOf(before), after.qualifiers) &&
     sameLocation(before, after, map)
   );
