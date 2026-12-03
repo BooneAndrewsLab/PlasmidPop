@@ -238,30 +238,32 @@ export function HistoryPanel() {
               : `${total.toLocaleString()} changes`}
           {undoneCount > 0 && `, ${undoneCount.toLocaleString()} undone`}
         </span>
-        {anyNamed && (
+        <span className="history-panel__actions">
+          {anyNamed && (
+            <button
+              type="button"
+              className="button button--small button--toggle"
+              aria-pressed={filtering}
+              data-tip="Show only the states you have named"
+              onClick={() => {
+                setNamedOnly((v) => !v);
+              }}
+            >
+              Named only
+            </button>
+          )}
           <button
             type="button"
-            className="button button--small button--toggle"
-            aria-pressed={filtering}
-            data-tip="Show only the states you have named"
+            className="button button--small history-panel__latest"
+            disabled={undoneCount === 0}
+            data-tip="Redo every undone change"
             onClick={() => {
-              setNamedOnly((v) => !v);
+              editorStore.jumpHistory(total);
             }}
           >
-            Named only
+            Latest
           </button>
-        )}
-        <button
-          type="button"
-          className="button button--small history-panel__latest"
-          disabled={undoneCount === 0}
-          data-tip="Redo every undone change"
-          onClick={() => {
-            editorStore.jumpHistory(total);
-          }}
-        >
-          Latest
-        </button>
+        </span>
       </h3>
       {total === 0 && kept.length === 0 && (
         <p className="panel__note">

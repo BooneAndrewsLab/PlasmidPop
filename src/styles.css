@@ -4041,15 +4041,25 @@ button {
 
 .history-panel__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
 }
 
+/* In a narrow sidebar the items wrap as wholes, not inside themselves. */
 .history-panel__heading .panel__heading-note {
   margin-left: 0;
+  white-space: nowrap;
 }
 
-.history-panel__latest {
+.history-panel__heading .button {
+  white-space: nowrap;
+}
+
+/* The buttons wrap together and sit at the right of their row. */
+.history-panel__actions {
+  display: flex;
+  gap: 8px;
   margin-left: auto;
 }
 
