@@ -1634,6 +1634,29 @@ export class EditorStore {
     this.commit();
   }
 
+  /**
+   * Closes several tabs at once (#490). When the front tab is among them, the
+   * nearest tab left standing to its right comes forward, else to its left,
+   * else the file list. The documents stay in local storage.
+   */
+  closeDocuments(ids: readonly string[]): void {
+    const going = new Set(ids);
+    const closed = this.docs.filter((d) => going.has(d.documentId));
+    if (closed.length === 0) return;
+    if (this.activeId !== null && going.has(this.activeId)) {
+      const at = this.docs.findIndex((d) => d.documentId === this.activeId);
+      const stay = (d: DocumentState): boolean => !going.has(d.documentId);
+      this.activeId =
+        (this.docs.slice(at + 1).find(stay) ?? this.docs.slice(0, at).reverse().find(stay))
+          ?.documentId ?? null;
+    }
+    for (const d of closed) this.pendingHistories.delete(d.documentId);
+    this.docs = this.docs.filter((d) => !going.has(d.documentId));
+    this.shared = { ...this.shared, comparison: null };
+    this.commit();
+    this.tabsClosed(closed);
+  }
+
   closeAllDocuments(): void {
     if (this.docs.length === 0 && this.activeId === null) return;
     const closed = this.docs;
