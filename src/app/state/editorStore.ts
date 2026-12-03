@@ -299,6 +299,7 @@ const ANNOTATION_OPS: ReadonlySet<EditOp['type']> = new Set([
   'setMethylation',
   'styleBases',
   'setMetadata',
+  'removeUnplaced',
   'addFeature',
   'addFeatures',
   'updateFeature',

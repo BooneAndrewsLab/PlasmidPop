@@ -4,6 +4,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { SeqDocument, createFeature, rangeSegment } from '@/core';
 import { INS_LENGTH, insShapedRecord } from '@/test/insShapedRecord';
 
+import { parseGenBank } from '@/io/genbank/parseGenBank';
+import { writeGenBank } from '@/io/genbank/writeGenBank';
+
+import { openText } from '../openFile';
 import { editorStore } from '../state/editorStore';
 import { FeatureList } from './FeatureList';
 
@@ -459,5 +463,66 @@ describe('grouped features (#308)', () => {
       editorStore.closeDocument();
       editorStore.restoreLastTranscriptPicks([]);
     });
+  });
+});
+
+describe('FeatureList, features not on this sequence (#482)', () => {
+  const GB = [
+    'LOCUS       T          60 bp    DNA     linear   SYN 01-JAN-2000',
+    'FEATURES             Location/Qualifiers',
+    '     gene            AF032048.1:67..345',
+    '                     /gene="remoteGene"',
+    '     gene            1..10',
+    '                     /gene="here"',
+    'ORIGIN',
+    '        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt',
+    '//',
+    '',
+  ].join('\n');
+
+  const open = (text: string): SeqDocument => {
+    act(() => {
+      openText(text, 'u.gb');
+    });
+    const d = editorStore.document;
+    if (d === null) throw new Error('no document');
+    return d;
+  };
+
+  afterEach(() => {
+    act(() => {
+      editorStore.closeAllDocuments();
+    });
+  });
+
+  it('lists them, removes one, and Undo puts it back', () => {
+    const d = open(GB);
+    const view = render(<FeatureList doc={d} />);
+    const section = screen.getByText('Not on this sequence').closest('details');
+    expect(section).not.toBeNull();
+    expect(section?.open).toBe(false);
+    expect(section?.textContent).toContain('remoteGene');
+    expect(section?.textContent).toContain('AF032048.1:67..345');
+    fireEvent.click(screen.getByRole('button', { name: /Remove remoteGene/ }));
+    const after = editorStore.document;
+    if (after === null) throw new Error('no document');
+    expect(after.metadata.unplaced).toBeUndefined();
+    view.rerender(<FeatureList doc={after} />);
+    expect(screen.queryByText('Not on this sequence')).toBeNull();
+    act(() => {
+      editorStore.undo();
+    });
+    const undone = editorStore.document;
+    if (undone === null) throw new Error('no document');
+    expect(undone.metadata.unplaced).toHaveLength(1);
+    expect(writeGenBank(undone)).toContain('AF032048.1:67..345');
+    expect(writeGenBank(after)).not.toContain('AF032048.1:67..345');
+    expect(parseGenBank(writeGenBank(after)).documents[0]?.metadata.unplaced).toBeUndefined();
+  });
+
+  it('shows nothing for a record without any', () => {
+    const d = open(GB.replace(/ {5}gene {12}AF032048.1:67..345\n {21}\/gene="remoteGene"\n/, ''));
+    render(<FeatureList doc={d} />);
+    expect(screen.queryByText('Not on this sequence')).toBeNull();
   });
 });

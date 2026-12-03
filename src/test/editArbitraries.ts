@@ -485,6 +485,7 @@ export class RefModel {
       case 'styleBases':
       case 'rename':
       case 'setMetadata':
+      case 'removeUnplaced':
       case 'addFeature':
       case 'addFeatures':
       case 'updateFeature':

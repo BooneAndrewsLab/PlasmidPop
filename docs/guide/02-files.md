@@ -138,14 +138,18 @@ GenPept file and a share link:
   parts on this sequence are drawn.
 - A feature with no part on this sequence at all: only remote parts
   (`AF032048.1:67..345`) or only a `gap(...)`. There is nothing of it to
-  draw, so it is not on the maps, in the sequence view or in the feature
-  list, and it cannot be selected or edited. It is kept with the record and
+  draw, so it is not on the maps or in the sequence view, and it cannot be
+  selected or edited. The Features panel lists these under **Not on this
+  sequence** (closed until you open it; it is not there when the record has
+  none), with each one's name, type and location as read. It is kept with the record and
   written back where it was in the feature table, with its qualifiers, and it
   opens with a warning that says so (the first five by name, then a count).
   Edits and reversing the sequence leave it as it is, since the other record
   did not change. It stays with the whole record: a region extracted from the
   document, a copied selection and the product of a cloning step do not
-  carry it. There is no command to remove one; delete it from the file.
+  carry it. **Remove** next to one in that list drops it from the
+  record; it is an edit like the others, so Undo brings it back, and a file
+  saved after it no longer has it.
 - A trans-spliced location, with parts on both strands
   (`join(complement(69611..69724),139856..140650)`). It opens with a warning:
   it is drawn and translated as if all on the forward strand, but saved as

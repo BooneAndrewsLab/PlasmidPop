@@ -42,6 +42,8 @@ export type EditOp =
   | { readonly type: 'styleBases'; readonly range: Range; readonly style: BaseStylePatch }
   | { readonly type: 'rename'; readonly name: string }
   | { readonly type: 'setMetadata'; readonly patch: Partial<DocumentMetadata> }
+  /** Drops the `index`th feature with no part on this sequence (#482). */
+  | { readonly type: 'removeUnplaced'; readonly index: number }
   | { readonly type: 'addFeature'; readonly feature: Feature }
   /** Several features at once, one step to undo: what Detect features adds (item 59). */
   | { readonly type: 'addFeatures'; readonly features: readonly Feature[] }
@@ -120,6 +122,8 @@ export function describeEditOp(op: EditOp): string {
       return 'Rename';
     case 'setMetadata':
       return 'Edit description';
+    case 'removeUnplaced':
+      return 'Remove feature';
     case 'addFeature':
       return 'Add feature';
     case 'addFeatures':

@@ -175,8 +175,9 @@ segment for it to go stale against.
 What that means, surface by surface:
 
 - **Drawing, selection, the feature list, the editor, translation,
-  digests:** it is not in `doc.features`, so none of them see it. There is no
-  UI to inspect or delete one; the open warning names it
+  digests:** it is not in `doc.features`, so none of them see it. (The list
+  of them in the Features panel and its Remove came later, #482, below.) The
+  open warning names it
   (`<key> at <location>: no part on this sequence ... saved as read`, five by
   name, then a count).
 - **Edits, set origin, change topology, reverse complement:** unchanged.
@@ -198,6 +199,24 @@ What that means, surface by surface:
   metadata.
 - **SnapGene export:** not written, and the loss dialog counts them.
 - **Save notice:** they are written exactly, so they are not in it.
+
+## Listing and removing them (#482)
+
+The only way to get rid of an unplaced feature was to edit the file. The UI
+is a closed disclosure at the top of the Features panel, "Not on this
+sequence" with a count, shown only when the record has some. Each row is its
+name (gene, label, product or note, else the key), the key and the location
+as read, with a Remove button (not in the phone reader, as for placed
+features). They are not rows of the feature list: nothing is selectable, so
+no Rename, Edit or group actions.
+
+Remove is its own edit, `removeUnplaced { index }`, not `setMetadata`, so
+history reads "Remove feature" rather than "Edit description". It rewrites
+`metadata.unplaced` (absent again when empty), which the history codec
+already stores per state, so Undo and the stored history need nothing new.
+Nothing is drawn on the maps or the sequence view, as before. The residual
+noted on #478 (a nested join/order meeting across the origin, still
+flattened) is not part of this change.
 
 ## A join inside an order, and the reverse (#478)
 

@@ -61,6 +61,71 @@ interface Props {
   readonly reader?: boolean;
 }
 
+/**
+ * The features kept with the record that have no part on this sequence
+ * (#482): remote-only or gap-only locations. Nothing of them is drawn or
+ * selectable, so the list is a closed disclosure, shown only when there are
+ * some, with Remove as one undoable edit. Saving writes them back as read.
+ */
+function UnplacedSection({
+  doc,
+  reader,
+}: {
+  readonly doc: SeqDocument;
+  readonly reader?: boolean;
+}) {
+  const kept = doc.metadata.unplaced ?? [];
+  if (kept.length === 0) return null;
+  return (
+    <details className="panel__details features__unplaced">
+      <summary className="panel__details-summary">
+        <span className="panel__details-title">Not on this sequence</span>
+        <span className="panel__details-note">{kept.length}</span>
+      </summary>
+      <p className="panel__note">
+        Kept with the record and saved as read; they have no base here to draw.
+      </p>
+      <ul className="features__list">
+        {kept.map((u, i) => {
+          const label = ['gene', 'label', 'product', 'note']
+            .map((q) => u.qualifiers.find((x) => x.name === q)?.value)
+            .find((v): v is string => typeof v === 'string' && v !== '');
+          const location = formatLocation(
+            { strand: u.layout.strand, segments: [], joining: u.layout.joining, layout: u.layout },
+            doc.length,
+            doc.topology,
+          );
+          return (
+            <li key={`${i}-${u.type}-${location}`} className="feature-item">
+              <div className="feature-row feature-row--static">
+                <span className="feature-row__text">
+                  <span className="feature-row__name">{label ?? u.type}</span>
+                  <span className="feature-row__detail">
+                    {label === undefined ? null : <span>{u.type} </span>}
+                    <span className="feature-row__location">{location}</span>
+                  </span>
+                </span>
+                {reader !== true && (
+                  <button
+                    type="button"
+                    className="button button--quiet button--small feature-item__remove"
+                    aria-label={`Remove ${label ?? u.type} at ${location}`}
+                    onClick={() => {
+                      editorStore.apply({ type: 'removeUnplaced', index: i });
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 function isSelected(feature: Feature, selection: { start: number; end: number } | null): boolean {
   if (selection === null) return false;
   const first = feature.segments[0];
@@ -564,6 +629,7 @@ export function FeatureList({ doc, reader = false }: Props) {
       )}
       {detect && <DetectFeaturesPanel documentId={documentId} doc={doc} />}
       {detect && <MyPartsSection />}
+      <UnplacedSection doc={doc} reader={reader} />
       {features.length === 0 ? (
         <p className="features__empty">
           {reader

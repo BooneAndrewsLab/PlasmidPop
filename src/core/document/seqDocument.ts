@@ -298,6 +298,8 @@ export class SeqDocument {
         return this.rename(op.name);
       case 'setMetadata':
         return this.setMetadata(op.patch);
+      case 'removeUnplaced':
+        return this.removeUnplaced(op.index);
       case 'addFeature':
         return this.addFeature(op.feature);
       case 'addFeatures':
@@ -317,6 +319,17 @@ export class SeqDocument {
 
   setMetadata(patch: Partial<DocumentMetadata>): SeqDocument {
     return this.with({ metadata: { ...this.metadata, ...patch } });
+  }
+
+  /**
+   * Drops the `index`th feature kept with no part on this sequence (#482);
+   * the field is absent again when none are left. An index with none is a no-op.
+   */
+  removeUnplaced(index: number): SeqDocument {
+    const kept = this.metadata.unplaced ?? [];
+    if (!Number.isInteger(index) || index < 0 || index >= kept.length) return this;
+    const rest = kept.filter((_, i) => i !== index);
+    return this.setMetadata({ unplaced: rest.length === 0 ? undefined : rest });
   }
 
   /**

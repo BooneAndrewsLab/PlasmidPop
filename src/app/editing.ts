@@ -259,6 +259,7 @@ export function selectionAfterOp(
     case 'insertFragment':
     case 'rename':
     case 'setMetadata':
+    case 'removeUnplaced':
     case 'addFeature':
     case 'addFeatures':
     case 'updateFeature':

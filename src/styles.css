@@ -1732,6 +1732,19 @@ button {
   white-space: nowrap;
 }
 
+/* Features kept with the record that have no base here (#482). */
+.features__unplaced {
+  margin: 8px 16px;
+}
+
+.feature-row--static {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
 .features__empty {
   margin: 0;
   padding: 0 16px 16px;
