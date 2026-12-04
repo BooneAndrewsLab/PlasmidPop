@@ -129,3 +129,35 @@ slice"`, so the SVG is cut at the mark and keeps its `aria-label`), the
    px (toggles in Format) and 637 px (toggles shown) beside the logo, a
    64 px name and the gaps; making them fit below that would mean tighter
    buttons at widths that fit today, which was left alone.
+
+9. **The view switch is a menu below 900 px (#495).** After #494 the buttons
+   still dropped under the logo at 601-649 px (657 with an edited or long
+   name) and 721-771 px (779), because the Sequence / Map / Both control is
+   about 120 px of the row: the buttons needed about 515 px (toggles in
+   Format) and 637 px, and with the menu they are 394 px at 601-720 and 516 px
+   at 721-899 (646 px with the control, at 900 and up). Below 900 px
+   (`VIEW_MENU_QUERY`, `(max-width: 899px)`, in `layout.ts`) it is one
+   `ViewMenu` button, as File, Format and Edits are: it shows the current
+   view's drawing (`viewSequence`, `viewMap`, `viewBoth` in `ToolbarIcon`)
+   and a caret, is named `View: Map` etc. for `aria-label` and tooltip (with
+   the Alt+V hint), and opens a list of three `menuitemradio` items with a
+   tick on the current one and the hint under them. The toolbar picks one
+   control or the other from `useMediaQuery(VIEW_MENU_QUERY)`; CSS does not
+   hide one of two copies, so jsdom and assistive tech see one. Alt+V is
+   `useViewShortcuts` and does not care which is shown. The phone's own tabs
+   and the protein case (no map to choose, so neither control) are as
+   before; a short window (point 6) meets the query only below 900 px, where
+   the menu only gives it more room.
+
+   Measured in headless Chrome and Firefox, SYNPBR322, edited (with the dot)
+   and an 85-character name, every 2 px from 601 to 1400 and every 20 px to
+   2000, at 800, 500 and 400 px of height: before, the row broke at the
+   widths above (and at 601-655, 663 edited, with a 400 or 500 px high
+   window); after, **one row at every width, 601 to 2000, in both browsers
+   and for all three names**, at every height. At 601 px the name block is
+   136 px with a 64 px floor, and at 721 px (the toggles appear) 134 px, so
+   about 70 px is spare at both; at 900 px, where the three-way control
+   returns, the gap to the buttons is 35 px. The two thresholds were left
+   where they were: bringing the toggles out of Format at 601-720 px would
+   cost about 122 px, more than the 72 px spare, and the icon range's end at
+   1160 px is set by the words' row (point 8), which the menu does not touch.

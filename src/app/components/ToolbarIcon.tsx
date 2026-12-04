@@ -8,6 +8,10 @@ const PATHS = {
   complement: 'M2 5.5h12M2 10.5h12M5 3v2.5M8 3v2.5M11 3v2.5M5 10.5V13M8 10.5V13M11 10.5V13',
   translations: 'M2 12.5 5 3.5l3 9M3 9.5h4M10 4h4M10 8h4M10 12h4',
   cutSites: 'M8 1.5v13M3.5 3.5l9 9M12.5 3.5l-9 9',
+  // The three views (#495): lines of text, a ring with its origin tick, and the two side by side.
+  viewSequence: 'M2 3.5h12M2 6.5h12M2 9.5h12M2 12.5h7',
+  viewMap: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 1v3.5',
+  viewBoth: 'M2 3h12v10H2zM7 3v10M9 6h3M9 8.5h3M9 11h3',
 } as const;
 
 export type ToolbarIconName = keyof typeof PATHS;

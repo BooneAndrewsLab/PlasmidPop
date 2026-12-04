@@ -1,7 +1,12 @@
 # Viewing and selecting
 
 The toolbar's view switcher shows the **Sequence** view, the **Map**, or
-**Both** side by side. The two views share one selection: whatever you select
+**Both** side by side. In a window narrower than 900 px the three buttons are
+one **View** menu button instead, which shows the current view's drawing
+(lines of text, a ring, or the two side by side); click it to choose from
+**Sequence**, **Map** and **Both**, the current one ticked. `Alt+V` steps
+through the three the same way at every width. A phone has its own Map,
+Sequence and Details tabs instead. The two views share one selection: whatever you select
 in one is highlighted in the other and reported in the status bar as
 `N bp selected, from to to, GC p %` (1-based, inclusive). A selection through the
 origin of a circle ends at a small number (`591 to 20` on a 600 bp plasmid),

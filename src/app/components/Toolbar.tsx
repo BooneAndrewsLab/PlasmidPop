@@ -20,20 +20,16 @@ import { InlineRename } from './InlineRename';
 import { Logo } from './Logo';
 import { renameNote, topologyNote } from '../editsView';
 import { useIdentityChange } from '../state/editDiff';
-import { type ViewMode, editorStore, effectiveEditsBaseline } from '../state/editorStore';
-import { PHONE_QUERY, SHOW_IN_FORMAT_QUERY } from '../state/layout';
+import { editorStore, effectiveEditsBaseline } from '../state/editorStore';
+import { PHONE_QUERY, SHOW_IN_FORMAT_QUERY, VIEW_MENU_QUERY } from '../state/layout';
 import { useEditorState } from '../state/useEditorStore';
 import { useMediaQuery } from './useMediaQuery';
+import { ViewMenu } from './ViewMenu';
+import { VIEWS } from './viewChoices';
 
 interface Props {
   readonly doc: SeqDocument | null;
 }
-
-const VIEWS: readonly [ViewMode, string][] = [
-  ['sequence', 'Sequence'],
-  ['map', 'Map'],
-  ['both', 'Both'],
-];
 
 function segmentedClass(active: boolean): string {
   return `segmented__button${active ? ' segmented__button--active' : ''}`;
@@ -101,6 +97,9 @@ export function Toolbar({ doc }: Props) {
   // Where the three toggles would take a row of their own (a stacked
   // window, a phone on its side) they are items in Format instead (#296).
   const showInFormat = useMediaQuery(SHOW_IN_FORMAT_QUERY);
+  // Below 900 px the three-way view switch is one menu button (#495); the
+  // toolbar renders one or the other, never both with one hidden by CSS.
+  const viewAsMenu = useMediaQuery(VIEW_MENU_QUERY);
 
   /** The hidden inputs' handler; `handle` is what to do with the file picked. */
   const onPick =
@@ -241,14 +240,15 @@ export function Toolbar({ doc }: Props) {
               <FileMenu doc={doc} onOpenFile={openViaPicker} onCompare={compare} />
               <HistoryMenu />
               {/* A protein has no map to show beside its residues (#66). */}
-              {hasTool(doc, 'circular') && (
+              {hasTool(doc, 'circular') && viewAsMenu && <ViewMenu />}
+              {hasTool(doc, 'circular') && !viewAsMenu && (
                 <div
                   className="segmented"
                   role="group"
                   aria-label="View"
                   data-tip={`${viewKey} steps through the three`}
                 >
-                  {VIEWS.map(([mode, label]) => (
+                  {VIEWS.map(({ mode, label }) => (
                     <button
                       key={mode}
                       type="button"

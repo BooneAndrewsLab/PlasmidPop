@@ -71,6 +71,16 @@ export const SHORT_WINDOW_QUERY = '(max-width: 1000px) and (max-height: 500px)';
  */
 export const SHOW_IN_FORMAT_QUERY = `${SIDEBAR_STACKED_QUERY}, ${SHORT_WINDOW_QUERY}`;
 
+/**
+ * Where the toolbar's Sequence / Map / Both switch is one menu button, which
+ * shows the view in front, instead of the three-way control (#495): about
+ * 120 px less beside the name, which at these widths is what keeps the
+ * buttons on the logo's row. `styles.css` has no rule on it; the toolbar
+ * renders one control or the other. The phone (`PHONE_QUERY`) has its own
+ * tabs and never shows either.
+ */
+export const VIEW_MENU_QUERY = '(max-width: 899px)';
+
 /** Floors, in px, for what a pane is still usable at. */
 export const MIN_MAP_PX = 200;
 /** Gutters plus a few columns of bases; the view itself fits 10 to a row. */

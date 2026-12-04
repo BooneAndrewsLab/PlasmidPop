@@ -70,3 +70,18 @@ describe('the toolbar wraps by the buttons, not by the name (#494)', () => {
     expect(inMedia('(max-width: 600px)', '.toolbar__actions')).toMatch(/margin-left:\s*auto/);
   });
 });
+
+describe('the view switch menu (#495)', () => {
+  // The toolbar renders the menu or the three-way control by VIEW_MENU_QUERY,
+  // so the stylesheet may not hide one with the other's media query: a rule
+  // on the query would bring back two copies of the control.
+  it('has no stylesheet rule of its own on the 900 px it changes at', () => {
+    expect(styles).not.toMatch(/@media[^{]*max-width:\s*899px/);
+  });
+
+  it('shows the drawing on its button below 900 px, inside the icon range', () => {
+    expect(styles).toMatch(
+      /@media \(min-width: 601px\) and \(max-width: 1160px\) \{\s*\.toolbar__icon/,
+    );
+  });
+});

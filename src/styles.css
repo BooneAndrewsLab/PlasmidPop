@@ -3107,7 +3107,8 @@ button {
   color: var(--seq-edit-change);
 }
 
-.edits__summary {
+.edits__summary,
+.view-menu__note {
   margin: 0;
   padding: 4px 10px;
   color: var(--ink-3);
