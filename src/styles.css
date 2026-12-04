@@ -262,8 +262,17 @@ button {
 
 /* Clusters (file, history, view, show) read as groups: a wide gap between
    them, a narrow one inside a cluster. */
-.toolbar__actions {
+/* The actions and the ? at the row's right end: one flex item, so a row that
+   cannot hold both breaks before both and the ? is never alone on a row (#494). */
+.toolbar__end {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+
+.toolbar__actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -4977,6 +4986,16 @@ button {
     width: auto;
   }
 
+  /* The wrapper of the actions and the ? (#494) is not a box here: they are
+     items of the toolbar as before, the phone's layout untouched. */
+  .toolbar__end {
+    display: contents;
+  }
+
+  .toolbar__actions {
+    margin-left: auto;
+  }
+
   /* The app is a fixed shell whose panes scroll; the document itself must
      not, or the address bar's resizing leaves it a few pixels to scroll. */
   html,
@@ -5023,11 +5042,32 @@ button {
   }
 }
 
+/* #494: the name and size give way before anything wraps. The row breaks
+   lines by each item's flex base size, so the document block's is 0 with a
+   floor of 4rem: it grows to fill the row and shrinks (name and size with an
+   ellipsis) down to the floor, and only then do the buttons drop to a row of
+   their own, the ? with them. The phone's own rules are left alone. */
+@media (min-width: 601px) {
+  .toolbar__doc {
+    flex: 1 1 0;
+    min-width: 4rem;
+  }
+
+  /* The size and shape give way first, and so far ahead of the name that a
+     fraction of a pixel is not taken from it (it would clip a letter). */
+  .toolbar__meta {
+    flex-shrink: 100000;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* #489, after the icons: what they did not free is taken from the rest of the
    row, so the ? keeps to the first row down to about 800 px (measured in
    Chrome: the first fix left it wrapping at 1000 px). Before the short
    windows' rule below, which keeps its own say where the two meet. */
-@media (min-width: 601px) and (max-width: 1100px) {
+@media (min-width: 601px) and (max-width: 1160px) {
   /* The logo is its mark alone (the SVG is cut at the mark, its aria-label
      stays), the name and size stand one over the other as on a phone and
      give way with an ellipsis, and the gaps and padding are narrower. */
@@ -5042,9 +5082,8 @@ button {
   }
 
   .toolbar__doc {
-    flex: 0 1 auto;
-    /* The row wraps by the width the name asks for, so a long one is capped
-       here rather than left to shrink after the wrap. */
+    /* Grows to this cap and no further; the flex base size is the 601px
+       rule's (#494), so a long name never costs a wrap before it is squeezed. */
     max-width: 160px;
     flex-direction: column;
     align-items: flex-start;
@@ -5116,8 +5155,10 @@ button {
 
 /* The toolbar's drawings stand in for the words of File, Format, Edits and
    the three toggles where the row no longer holds them all (#489). Up to
-   1100 px the words go and the drawings show; the words stay as each
-   button's aria-label and tooltip. From 601 px: the phone's own rules
+   1160 px the words go and the drawings show (1100 until #494, which
+   measured the words' row needing about 1130 px with the name squeezed, and
+   a font a little wider than the one measured would wrap just above 1100);
+   the words stay as each button's aria-label and tooltip. From 601 px: the phone's own rules
    (File only) are untouched. */
 .toolbar__icon {
   display: none;
@@ -5131,7 +5172,7 @@ button {
   vertical-align: -3px;
 }
 
-@media (min-width: 601px) and (max-width: 1100px) {
+@media (min-width: 601px) and (max-width: 1160px) {
   .toolbar__icon {
     display: inline-block;
   }

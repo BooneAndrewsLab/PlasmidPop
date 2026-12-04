@@ -94,3 +94,38 @@ slice"`, so the SVG is cut at the mark and keeps its `aria-label`), the
    at 780 px the `?` wraps alone again. A 40-character name keeps one row
    down to about 900 px (free space there 23 px). The toolbar is about 8 px
    taller (57 px) because the size now sits under the name.
+
+8. **The name gives way before anything wraps (#494).** Measured in headless
+   Chrome and Firefox with SYNPBR322, with and without the edited dot, and
+   with an 85-character name, every 2 px from 601 to 1400 px and every
+   20 px to 2000: the `?` sat alone on a row at 631-669, 761-799 and
+   1217-1263 px (to 875 and 1800 px with the long name), and the buttons
+   dropped under the logo and name at 601-629, 721-759 and 1101-1215. The
+   row breaks lines by each item's flex base size, which was the name's
+   full width (capped at 160 px below 1100), so it wrapped before the name
+   was squeezed. Three changes, in CSS and one wrapper:
+   - `.toolbar__end` holds `.toolbar__actions` and the `?` as one flex item
+     (`margin-left: auto` moved to it), so a row that cannot hold the
+     buttons breaks before both and the `?` is never alone. On a phone it
+     is `display: contents` and `.toolbar__actions` takes the margin back,
+     so the phone layout is unchanged (rects at 320 to 600 px compared
+     before and after, with and without a document).
+   - From 601 px `.toolbar__doc` is `flex: 1 1 0` with a 4rem floor: its
+     base size for the line break is 0, so it grows to fill the row (to its
+     160 px cap below the icon range's end) and shrinks to the floor before
+     the buttons wrap. `.toolbar__meta` takes `flex-shrink: 100000` with an
+     ellipsis, so the size and shape go first and the name keeps its
+     letters (a shrink of 100 still took a fraction of a pixel from the
+     name, which clipped its last letter).
+   - The icon range (File, Format, Edits and the toggles as drawings, the
+     mark-only logo) now ends at 1160 px, not 1100: the words' row needs
+     about 1130 px with the name at its floor, and a wider font would have
+     wrapped just above 1100.
+
+   After: the `?` is never alone, at any width, in both browsers and for
+   both name lengths. The buttons still drop to a second row, with the `?`,
+   where they truly cannot fit with the name at its floor: 601-649 px (657
+   with the long, edited name) and 721-771 px (779). They need about 515
+   px (toggles in Format) and 637 px (toggles shown) beside the logo, a
+   64 px name and the gaps; making them fit below that would mean tighter
+   buttons at widths that fit today, which was left alone.

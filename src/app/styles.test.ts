@@ -33,3 +33,40 @@ describe('the visually-hidden utility (#100)', () => {
     expect(declarations).toMatch(/overflow:\s*hidden/);
   });
 });
+
+describe('the toolbar wraps by the buttons, not by the name (#494)', () => {
+  // The row breaks lines by each item's flex base size, so the document block
+  // must start from 0 (with a floor) for the name to be squeezed before the
+  // buttons drop a row; and the ? must share a box with the actions or it is
+  // left alone on the next row. Measured in Chrome and Firefox; jsdom has no
+  // layout, so this only keeps the declarations from being lost.
+  /** The declarations of the first rule for `selector` inside the media block that opens with `query`. */
+  function inMedia(query: string, selector: string): string {
+    const from = styles.indexOf(`@media ${query} {`);
+    if (from === -1) throw new Error(`no media block ${query}`);
+    const at = styles.indexOf(`\n  ${selector} {`, from);
+    if (at === -1) throw new Error(`no ${selector} in ${query}`);
+    const open = styles.indexOf('{', at);
+    return styles.slice(open + 1, styles.indexOf('}', open));
+  }
+
+  it('starts the document block from nothing, with a floor, above the phone', () => {
+    const declarations = inMedia('(min-width: 601px)', '.toolbar__doc');
+    expect(declarations).toMatch(/flex:\s*1 1 0;/);
+    expect(declarations).toMatch(/min-width:\s*4rem/);
+  });
+
+  it('lets the size and shape give way, with an ellipsis, before the name does', () => {
+    const declarations = inMedia('(min-width: 601px)', '.toolbar__meta');
+    expect(declarations).toMatch(/min-width:\s*0/);
+    expect(declarations).toMatch(/overflow:\s*hidden/);
+    expect(declarations).toMatch(/text-overflow:\s*ellipsis/);
+    expect(Number(/flex-shrink:\s*(\d+)/.exec(declarations)?.[1])).toBeGreaterThan(1000);
+  });
+
+  it('puts the actions and the ? in one right-aligned box, which is no box on a phone', () => {
+    expect(rule('.toolbar__end')).toMatch(/margin-left:\s*auto/);
+    expect(inMedia('(max-width: 600px)', '.toolbar__end')).toMatch(/display:\s*contents/);
+    expect(inMedia('(max-width: 600px)', '.toolbar__actions')).toMatch(/margin-left:\s*auto/);
+  });
+});

@@ -45,6 +45,16 @@ describe('the toolbar says what the edit marks cannot (#31)', () => {
     expect(shape(container)).toBeNull();
   });
 
+  it('keeps the ? in the one box with the actions, so a wrapping row never leaves it alone (#494)', () => {
+    const { container } = render(<Bar />);
+    const end = container.querySelector('.toolbar__end');
+    expect(end?.parentElement?.className).toBe('toolbar');
+    expect(end?.querySelector('.toolbar__actions')).not.toBeNull();
+    expect(end?.querySelector('.help-button')).not.toBeNull();
+    // The name and size come before it, as their own item that can give way.
+    expect(container.querySelector('.toolbar > .toolbar__doc')).not.toBeNull();
+  });
+
   it('names the logo for assistive tech, as its lettering is cut off on a narrow window', () => {
     render(<Bar />);
     expect(screen.getByRole('img', { name: 'PlasmidPop' })).toBeTruthy();

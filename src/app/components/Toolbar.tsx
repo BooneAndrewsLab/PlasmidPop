@@ -191,143 +191,147 @@ export function Toolbar({ doc }: Props) {
           </span>
         </div>
       )}
-      <div className="toolbar__actions">
-        {doc === null ? (
-          <div className="toolbar__group">
-            {/* On the Bench, Undo and Redo are the shelf's (item 49). */}
-            {front === 'bench' && !phone && <HistoryMenu />}
-            <button
-              type="button"
-              className="button"
-              data-tip="Start an empty sequence to type or paste into"
-              onClick={() => {
-                editorStore.requestNewDocument();
-              }}
-            >
-              New
-            </button>
-            {example !== undefined && (
+      {/* The actions and the ? are one flex item, so a row that cannot hold them
+          breaks before both and the ? is never left alone on a row (#494). */}
+      <div className="toolbar__end">
+        <div className="toolbar__actions">
+          {doc === null ? (
+            <div className="toolbar__group">
+              {/* On the Bench, Undo and Redo are the shelf's (item 49). */}
+              {front === 'bench' && !phone && <HistoryMenu />}
               <button
                 type="button"
-                className="button toolbar__example"
+                className="button"
+                data-tip="Start an empty sequence to type or paste into"
                 onClick={() => {
-                  openExample(example);
+                  editorStore.requestNewDocument();
                 }}
               >
-                Open example
+                New
               </button>
-            )}
-            <button
-              type="button"
-              className="button"
-              data-tip="Fetch GenBank or GenPept records by accession number. Only the accessions are sent, to NCBI."
-              onClick={() => {
-                editorStore.requestNcbi();
-              }}
-            >
-              From NCBI…
-            </button>
-            <button type="button" className="button button--primary" onClick={openViaPicker}>
-              Open file
-            </button>
-          </div>
-        ) : phone ? (
-          <FileMenu doc={doc} onOpenFile={openViaPicker} onCompare={compare} />
-        ) : (
-          <>
-            <FileMenu doc={doc} onOpenFile={openViaPicker} onCompare={compare} />
-            <HistoryMenu />
-            {/* A protein has no map to show beside its residues (#66). */}
-            {hasTool(doc, 'circular') && (
-              <div
-                className="segmented"
-                role="group"
-                aria-label="View"
-                data-tip={`${viewKey} steps through the three`}
+              {example !== undefined && (
+                <button
+                  type="button"
+                  className="button toolbar__example"
+                  onClick={() => {
+                    openExample(example);
+                  }}
+                >
+                  Open example
+                </button>
+              )}
+              <button
+                type="button"
+                className="button"
+                data-tip="Fetch GenBank or GenPept records by accession number. Only the accessions are sent, to NCBI."
+                onClick={() => {
+                  editorStore.requestNcbi();
+                }}
               >
-                {VIEWS.map(([mode, label]) => (
+                From NCBI…
+              </button>
+              <button type="button" className="button button--primary" onClick={openViaPicker}>
+                Open file
+              </button>
+            </div>
+          ) : phone ? (
+            <FileMenu doc={doc} onOpenFile={openViaPicker} onCompare={compare} />
+          ) : (
+            <>
+              <FileMenu doc={doc} onOpenFile={openViaPicker} onCompare={compare} />
+              <HistoryMenu />
+              {/* A protein has no map to show beside its residues (#66). */}
+              {hasTool(doc, 'circular') && (
+                <div
+                  className="segmented"
+                  role="group"
+                  aria-label="View"
+                  data-tip={`${viewKey} steps through the three`}
+                >
+                  {VIEWS.map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={segmentedClass(view === mode)}
+                      aria-pressed={view === mode}
+                      onClick={() => {
+                        analytics.trackOnce('view', 'mode', mode);
+                        editorStore.setView(mode);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {/* A protein has one strand, no CDS under it and no sites to cut (#66). */}
+              {hasTool(doc, 'complement') && !showInFormat && (
+                <div className="segmented toolbar__show" role="group" aria-label="Show">
                   <button
-                    key={mode}
                     type="button"
-                    className={segmentedClass(view === mode)}
-                    aria-pressed={view === mode}
+                    className={segmentedClass(showComplement)}
+                    aria-pressed={showComplement}
+                    aria-label="Complement"
+                    data-tip="Show the complement strand (Alt+C)"
                     onClick={() => {
-                      analytics.trackOnce('view', 'mode', mode);
-                      editorStore.setView(mode);
+                      analytics.trackOnce('view', 'toggle', 'complement');
+                      editorStore.setShowComplement(!showComplement);
                     }}
                   >
-                    {label}
+                    <ToolbarContent icon="complement">Complement</ToolbarContent>
                   </button>
-                ))}
-              </div>
-            )}
-            {/* A protein has one strand, no CDS under it and no sites to cut (#66). */}
-            {hasTool(doc, 'complement') && !showInFormat && (
-              <div className="segmented toolbar__show" role="group" aria-label="Show">
-                <button
-                  type="button"
-                  className={segmentedClass(showComplement)}
-                  aria-pressed={showComplement}
-                  aria-label="Complement"
-                  data-tip="Show the complement strand (Alt+C)"
-                  onClick={() => {
-                    analytics.trackOnce('view', 'toggle', 'complement');
-                    editorStore.setShowComplement(!showComplement);
-                  }}
-                >
-                  <ToolbarContent icon="complement">Complement</ToolbarContent>
-                </button>
-                <button
-                  type="button"
-                  className={segmentedClass(showTranslations)}
-                  aria-pressed={showTranslations}
-                  aria-label="Translations"
-                  data-tip="Show amino acids under CDS features (Alt+T)"
-                  onClick={() => {
-                    analytics.trackOnce('view', 'toggle', 'translations');
-                    editorStore.setShowTranslations(!showTranslations);
-                  }}
-                >
-                  <ToolbarContent icon="translations">Translations</ToolbarContent>
-                </button>
-                <button
-                  type="button"
-                  className={segmentedClass(showCutSites)}
-                  aria-pressed={showCutSites}
-                  aria-label="Cut sites"
-                  data-tip="Show cut sites of the enzymes ticked in the Enzymes tab; hiding them keeps the ticks (Alt+R)"
-                  onClick={() => {
-                    analytics.trackOnce('view', 'toggle', 'cut-sites');
-                    editorStore.setShowCutSites(!showCutSites);
-                  }}
-                >
-                  <ToolbarContent icon="cutSites">Cut sites</ToolbarContent>
-                </button>
-              </div>
-            )}
-            <FormatMenu viewToggles={showInFormat && hasTool(doc, 'complement')} />
-            <EditsMenu />
-          </>
-        )}
-        <input
-          ref={inputRef}
-          type="file"
-          accept={pickerAccept(SEQUENCE_FILE_ACCEPT)}
-          multiple
-          hidden
-          onChange={onPickMany}
-        />
-        <input
-          ref={compareRef}
-          type="file"
-          accept={pickerAccept(SEQUENCE_FILE_ACCEPT)}
-          aria-label="File to compare with"
-          hidden
-          onChange={onPick(compareWithFile)}
-        />
-        {doc !== null && <CompareChooser onPickFile={compareViaPicker} />}
+                  <button
+                    type="button"
+                    className={segmentedClass(showTranslations)}
+                    aria-pressed={showTranslations}
+                    aria-label="Translations"
+                    data-tip="Show amino acids under CDS features (Alt+T)"
+                    onClick={() => {
+                      analytics.trackOnce('view', 'toggle', 'translations');
+                      editorStore.setShowTranslations(!showTranslations);
+                    }}
+                  >
+                    <ToolbarContent icon="translations">Translations</ToolbarContent>
+                  </button>
+                  <button
+                    type="button"
+                    className={segmentedClass(showCutSites)}
+                    aria-pressed={showCutSites}
+                    aria-label="Cut sites"
+                    data-tip="Show cut sites of the enzymes ticked in the Enzymes tab; hiding them keeps the ticks (Alt+R)"
+                    onClick={() => {
+                      analytics.trackOnce('view', 'toggle', 'cut-sites');
+                      editorStore.setShowCutSites(!showCutSites);
+                    }}
+                  >
+                    <ToolbarContent icon="cutSites">Cut sites</ToolbarContent>
+                  </button>
+                </div>
+              )}
+              <FormatMenu viewToggles={showInFormat && hasTool(doc, 'complement')} />
+              <EditsMenu />
+            </>
+          )}
+          <input
+            ref={inputRef}
+            type="file"
+            accept={pickerAccept(SEQUENCE_FILE_ACCEPT)}
+            multiple
+            hidden
+            onChange={onPickMany}
+          />
+          <input
+            ref={compareRef}
+            type="file"
+            accept={pickerAccept(SEQUENCE_FILE_ACCEPT)}
+            aria-label="File to compare with"
+            hidden
+            onChange={onPick(compareWithFile)}
+          />
+          {doc !== null && <CompareChooser onPickFile={compareViaPicker} />}
+        </div>
+        <HelpButton />
       </div>
-      <HelpButton />
     </header>
   );
 }
