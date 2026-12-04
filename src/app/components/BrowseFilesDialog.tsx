@@ -1,14 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 
 import {
+  type BrowseFilters,
   type DocumentSummary,
   type FolderFilter,
+  type MoleculeFilter,
   type SortKey,
+  type TopologyFilter,
+  type UpdatedFilter,
   ALL_FILES,
+  NO_FILTERS,
   STALE_DAYS,
   UNFILED,
+  activeFilterCount,
+  applyFilters,
   capOpen,
   displayOrder,
+  effectiveFamily,
+  familiesOf,
   filterByFolder,
   folderCounts,
   groupByParent,
@@ -64,6 +73,26 @@ const SORTS: readonly { readonly key: SortKey; readonly label: string }[] = [
   { key: 'size', label: 'Size' },
 ];
 
+/** The filter menus' choices, in the order shown; the first of each is "no filter". */
+const MOLECULES: readonly { readonly value: MoleculeFilter; readonly label: string }[] = [
+  { value: 'any', label: 'DNA and protein' },
+  { value: 'dna', label: 'DNA' },
+  { value: 'protein', label: 'Protein' },
+];
+const TOPOLOGIES: readonly { readonly value: TopologyFilter; readonly label: string }[] = [
+  { value: 'any', label: 'Any' },
+  { value: 'circular', label: 'Circular (plasmids)' },
+  { value: 'linear', label: 'Linear DNA' },
+];
+const UPDATES: readonly { readonly value: UpdatedFilter; readonly label: string }[] = [
+  { value: 'any', label: 'Any time' },
+  { value: 'day', label: 'Past day' },
+  { value: 'week', label: 'Past 7 days' },
+  { value: 'month', label: 'Past 30 days' },
+  { value: 'older', label: 'Older than 30 days' },
+];
+const FAMILY_ANY = '';
+
 const count = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'document' : 'documents'}`;
 
 /**
@@ -82,6 +111,8 @@ export function BrowseFilesDialog({
   const [sort, setSort] = useState<SortKey>('updated');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [folder, setFolder] = useState<FolderFilter>(ALL_FILES);
+  const [filters, setFilters] = useState<BrowseFilters>(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [renamingFolder, setRenamingFolder] = useState(false);
   const [namingFolder, setNamingFolder] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -106,8 +137,15 @@ export function BrowseFilesDialog({
   // A folder that is gone (deleted, or its last document moved out) is not one to look in.
   const filter: FolderFilter =
     folder.kind === 'folder' && !folders.some((f) => f.name === folder.name) ? ALL_FILES : folder;
-  const narrowed = query.trim() !== '' || filter.kind !== 'all';
-  const shown = sortRows(searchRows(filterByFolder(documents, filter), query), sort);
+  // A family whose documents have gone is not one to look at.
+  const families = familiesOf(documents);
+  const active: BrowseFilters = { ...filters, family: effectiveFamily(filters.family, families) };
+  const filterCount = activeFilterCount(active);
+  const narrowed = query.trim() !== '' || filter.kind !== 'all' || filterCount > 0;
+  const shown = sortRows(
+    searchRows(applyFilters(filterByFolder(documents, filter), active, openedAt), query),
+    sort,
+  );
   const grouped = groupByParent(shown);
   // The order the list shows, which a Shift-click range and the actions follow.
   const order = displayOrder(grouped);
@@ -158,6 +196,32 @@ export function BrowseFilesDialog({
     setSelected(new Set());
   };
 
+  const setFilter = (change: Partial<BrowseFilters>): void => {
+    setFilters({ ...active, ...change });
+  };
+  // Everything that narrows the list goes: search, the filters and the folder in view.
+  const clearFilters = (): void => {
+    setQuery('');
+    setFilters(NO_FILTERS);
+    if (filter.kind !== 'all') look(ALL_FILES);
+  };
+
+  // A made-from group's own actions (#491, stage C): they act on the group's
+  // rows as shown, never on a member the search or a filter has hidden.
+  const groupActions = {
+    openLimit: MAX_OPEN_AT_ONCE,
+    onOpenGroup: (docs: readonly DocumentSummary[]): void => {
+      selectionActions.onOpenMany(capOpen(docs, MAX_OPEN_AT_ONCE).open);
+    },
+    onFolderGroup: (docs: readonly DocumentSummary[], parentName: string): void => {
+      const to = resolveFolderName(folderNames, parentName);
+      if (to === null) return;
+      folderActions.onMove(docs, to);
+      const moved = new Set(docs.map((d) => d.id));
+      setSelected(new Set([...selected].filter((id) => !moved.has(id))));
+    },
+  };
+
   return (
     <div className="dialog-backdrop">
       <div
@@ -201,7 +265,112 @@ export function BrowseFilesDialog({
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            className="button button--small browse__filter-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls="browse-filters"
+            data-tip="Narrow the list by molecule, topology, last update or made-from family"
+            onClick={() => {
+              setFiltersOpen(!filtersOpen);
+            }}
+          >
+            {filterCount > 0 ? `Filters (${filterCount.toString()})` : 'Filters'}
+          </button>
+          {narrowed && (
+            <button
+              type="button"
+              className="button button--quiet button--small browse__clear"
+              data-tip="Show every document again: clears the search, the filters and the folder in view"
+              onClick={clearFilters}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
+        {filtersOpen && (
+          <div id="browse-filters" className="browse__filters" role="group" aria-label="Filters">
+            <label className="browse__filter">
+              <span>Molecule</span>
+              <select
+                className="panel__select"
+                value={active.molecule}
+                onChange={(e) => {
+                  setFilter({
+                    molecule: MOLECULES.find((m) => m.value === e.target.value)?.value ?? 'any',
+                  });
+                }}
+              >
+                {MOLECULES.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="browse__filter">
+              <span>Topology</span>
+              <select
+                className="panel__select"
+                value={active.topology}
+                onChange={(e) => {
+                  setFilter({
+                    topology: TOPOLOGIES.find((t) => t.value === e.target.value)?.value ?? 'any',
+                  });
+                }}
+              >
+                {TOPOLOGIES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label
+              className="browse__filter"
+              data-tip="Storage keeps when a document last changed, not when it was made"
+            >
+              <span>Last updated</span>
+              <select
+                className="panel__select"
+                value={active.updated}
+                onChange={(e) => {
+                  setFilter({
+                    updated: UPDATES.find((u) => u.value === e.target.value)?.value ?? 'any',
+                  });
+                }}
+              >
+                {UPDATES.map((u) => (
+                  <option key={u.value} value={u.value}>
+                    {u.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {families.length > 0 && (
+              <label
+                className="browse__filter"
+                data-tip="The documents made from one parent, kept and unkept"
+              >
+                <span>Made from</span>
+                <select
+                  className="panel__select"
+                  value={active.family ?? FAMILY_ANY}
+                  onChange={(e) => {
+                    setFilter({ family: e.target.value === FAMILY_ANY ? null : e.target.value });
+                  }}
+                >
+                  <option value={FAMILY_ANY}>Any parent</option>
+                  {families.map((f) => (
+                    <option key={f.parentChecksum} value={f.parentChecksum}>
+                      {f.parentName} ({f.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
         {(folders.length > 0 || filter.kind !== 'all') && (
           <div className="browse__folders" role="group" aria-label="Folders">
             <button
@@ -358,6 +527,7 @@ export function BrowseFilesDialog({
                 onSelect: select,
                 openGroups: query.trim() !== '',
                 showFolder: filter.kind !== 'folder',
+                ...groupActions,
               }}
             />
           )}

@@ -95,7 +95,7 @@ view, so Move puts a made-from family in one folder.
 
 Not done: drag and drop (the select is the one route, which also works on a
 touch screen), and folders on Recent files and the Unkept list on the start
-screen. Folder-level Keep, Remove and Open all are a later stage of #491.
+screen.
 
 ## Stage B: selection at scale and actions on a selection
 
@@ -156,5 +156,53 @@ changes to "Open first 10 in tabs" and a line says how many are left out
 before the click, since once a tab is open the start screen, and with it the
 panel, goes away and could say nothing after.
 
-Not done (stage C): folder-level Keep, Remove and Open all on groups, extra
-sorts and filters.
+## Stage C: group actions and filters
+
+Asked (#491, points 2 and 5).
+
+**Group actions.** A group (the unkept products of one parent, two or more)
+already had Keep all and Remove all, with Remove's Undo. It gains **Open all**
+and **Put in a folder**, shown in the browse panel only (the start screen's
+Unkept list passes neither handler, since it has no folders and no cap
+messaging). All four act on the group's rows as shown: a search or filter that
+leaves two of three products leaves two in every action, the stage B rule.
+Open all goes through `capOpen` with `MAX_OPEN_AT_ONCE`, and the button says
+"Open first 10 of 14" before the click, as the selection's does (the group has
+no separate "left out" line: the label carries both numbers). **Put in a
+folder** is one click, so it names the folder itself: the parent's name, joining
+an existing folder of that name whatever the case (`resolveFolderName`), then
+`onMove`, which is stage A's move with its Undo. The family that moves is the
+group, i.e. its unkept products in view; kept members of the same family are
+rows of their own. Tick them with the Made from filter (below) and Move to…
+when they should come along. The moved ids leave the selection.
+
+**Filters** are `src/storage/browseFilters.ts` (pure, tested), behind a
+**Filters** button (a count in its label while any is on) so a phone shows
+the search and sort first and the menus on request; at phone width each menu
+takes a line.
+
+- **Molecule** (DNA, protein) and **Topology** (circular, linear). The issue's
+  "plasmid / linear / protein" mixes two axes, since a plasmid is circular DNA
+  and a protein is a molecule; they are two menus, the summary having
+  `alphabet` and `topology`. A protein has no topology, so a circular or
+  linear choice leaves proteins out rather than counting their stored
+  `linear`.
+- **Last updated** (past day, 7 days, 30 days, older than 30). The summary has
+  **no creation time**: `createdAt` is on the row but not in `StoredSummary`,
+  and adding it means a Dexie version and a backfill, which is new tracking
+  the issue asked not to add. "Past 30 days" and "Older than 30 days" do not
+  overlap. The reference time is the moment the panel opened, as for the age
+  selection.
+- **Made from**: documents sharing a `parentChecksum`, kept and unkept alike,
+  listed as "parent (count)" for families of two or more. A chosen family
+  whose documents have since gone (removed, or down to one) is looked at as
+  none, as a vanished folder is, instead of an empty list with a menu that
+  cannot be reset.
+
+They apply after the folder and before search and sort. The folder chips and
+their counts, and the "N documents of M" line, still count the whole library.
+**Clear filters** (shown while anything narrows) resets the search, the
+filters and the folder in view; the folder part goes through the same path as
+a folder change, which clears the ticks. Changing a filter does not clear
+ticks, as a search does not: `chosen` is the ticked rows of what is shown, so
+a tick on a filtered-out row waits and nothing acts on it.

@@ -1010,12 +1010,32 @@ neither history is lost.)
 **Browse all files…** on the start screen lists everything in storage, kept and
 unkept, in one window. Type in the search box to find a document by its name
 or by the name of the file it came from, and sort by **Last updated**, **Name**
-or **Size**. Click a document to open it (the **open** badge marks those that
+or **Size**. **Filters** narrows the list further (see
+[Filtering the list](#filtering-the-list)). Click a document to open it (the **open** badge marks those that
 already are), or **Rename** it in place. Tick several, and use **Remove
 selected** (with the same Undo), **Keep selected** (for unkept documents),
 **Move to…** (see [Folders](#folders)), **Download as ZIP** or **Open selected
 in tabs** (see [Selecting many documents](#selecting-many-documents)). Escape
 clears the search box, then closes the window.
+
+### Filtering the list
+
+**Filters** opens four menus; its label counts those that are on.
+
+- **Molecule**: DNA, or protein.
+- **Topology**: circular (plasmids) or linear DNA. A protein has no topology,
+  so either choice leaves proteins out.
+- **Last updated**: the past day, 7 days or 30 days, or older than 30 days.
+  Storage records when a document was last changed, not when it was made, so
+  there is no "created" choice.
+- **Made from**: the documents made from one parent, kept and unkept, with how
+  many each parent has. It appears once two documents share a parent.
+
+They combine with each other, with the search, with the folder you are
+looking at and with the sort; the folder buttons keep counting every document.
+**Clear filters**, beside **Filters** while anything narrows the list, clears
+the search, the filters and the folder in view. As with the search, ticks
+wait on documents a filter hides and no button acts on them.
 
 ### Selecting many documents
 
@@ -1061,8 +1081,10 @@ together. A document is in one folder, or in none (**Unfiled**).
   ticked documents in it; a name that differs from an existing folder's only
   in capitals joins that folder. Ticking the line "3 products of AF025746"
   ticks all three, so a made-from family goes into one folder in two clicks.
-  A message with **Undo** follows, as for Remove: Undo gives each document
-  the folder it had, and it lasts the same ten seconds.
+  The line's **Put in a folder** does it in one click, in a folder named for
+  the parent (or the one already so named). A message with **Undo** follows,
+  as for Remove: Undo gives each document the folder it had, and it lasts the
+  same ten seconds.
 - Once any folder exists, a row of buttons above the list shows **All**,
   **Unfiled** and each folder with the number of documents in it; click one
   to look only at those. Search works within the folder you are looking at.
@@ -1103,7 +1125,10 @@ and are not affected.
   unkept documents made from the same molecule (the three PCR products of one
   template, say) are one line, "3 products of AF025746", that opens to them,
   with **Keep all** and **Remove all** for the group; the same grouping shows
-  in Browse all files. A document made from nothing recorded stands alone.
+  in Browse all files, where the line also has **Open all** (at most 10 at a
+  time: a larger group says **Open first 10 of 14**) and **Put in a folder**.
+  They act on the products the search and filters leave in the group. A
+  document made from nothing recorded stands alone.
 - An unkept document is removed from this browser **30 days after it was
   last changed**, with its undo history, unless it is open in a tab. This is
   done when PlasmidPop starts and when the Files tab is shown, not while you

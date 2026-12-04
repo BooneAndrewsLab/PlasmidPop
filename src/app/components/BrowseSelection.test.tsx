@@ -194,7 +194,7 @@ describe('Browse all files: selection that scales (#491, stage B)', () => {
     const rows = [row('a', { folder: 'F' }), row('b', { folder: 'F' }), row('c'), row('d')];
     const dialog = await browse(rows);
     tick(dialog, 'c');
-    fireEvent.click(within(dialog).getByRole('button', { name: /^F/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^F\d/ }));
     expect(ticked(dialog)).toEqual([]);
     fireEvent.click(within(dialog).getByRole('button', { name: /^All/ }));
     // The range has no start now: a Shift-click is the one row.

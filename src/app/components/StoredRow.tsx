@@ -22,6 +22,15 @@ export interface RowActions {
   readonly openGroups?: boolean;
   /** Shows the folder a document is in (#491), when it is in one. */
   readonly showFolder?: boolean;
+  /**
+   * Group actions of the browse panel (#491, stage C). Open all hands over the
+   * group's rows as they are listed; `openLimit` is how many of them it will
+   * open, and the button says so when the group is bigger.
+   */
+  readonly onOpenGroup?: (docs: readonly DocumentSummary[]) => void;
+  readonly openLimit?: number;
+  /** Puts a made-from group in one folder named for its parent, in a click. */
+  readonly onFolderGroup?: (docs: readonly DocumentSummary[], parentName: string) => void;
 }
 
 function Row({ doc, actions }: { doc: DocumentSummary; actions: RowActions }) {
@@ -138,6 +147,8 @@ export function StoredList({
       {entries.map((e) => {
         if (e.type === 'row') return <Row key={e.row.id} doc={e.row} actions={actions} />;
         const ids = e.rows.map((r) => r.id);
+        const limit = actions.openLimit ?? e.rows.length;
+        const capped = e.rows.length > limit;
         return (
           <li key={`group-${e.parentChecksum}`} className="recent__group">
             <details open={actions.openGroups === true ? true : undefined}>
@@ -170,6 +181,36 @@ export function StoredList({
                     }}
                   >
                     Keep all
+                  </button>
+                )}
+                {actions.onOpenGroup !== undefined && (
+                  <button
+                    type="button"
+                    className="button button--quiet button--small"
+                    data-tip={
+                      capped
+                        ? `Opens the first ${limit.toString()} of the ${e.rows.length.toString()} products, in the order shown`
+                        : 'Open every product, each in a tab'
+                    }
+                    onClick={() => {
+                      actions.onOpenGroup?.(e.rows);
+                    }}
+                  >
+                    {capped
+                      ? `Open first ${limit.toString()} of ${e.rows.length.toString()}`
+                      : 'Open all'}
+                  </button>
+                )}
+                {actions.onFolderGroup !== undefined && (
+                  <button
+                    type="button"
+                    className="button button--quiet button--small"
+                    data-tip={`Move these products to a folder named ${e.parentName} (made if it is not there)`}
+                    onClick={() => {
+                      actions.onFolderGroup?.(e.rows, e.parentName);
+                    }}
+                  >
+                    Put in a folder
                   </button>
                 )}
                 <button
