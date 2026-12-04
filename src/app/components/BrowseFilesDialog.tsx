@@ -1,15 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { type DocumentSummary, type SortKey, groupByParent, searchRows, sortRows } from '@/storage';
+import {
+  type DocumentSummary,
+  type FolderFilter,
+  type SortKey,
+  ALL_FILES,
+  UNFILED,
+  filterByFolder,
+  folderCounts,
+  groupByParent,
+  resolveFolderName,
+  searchRows,
+  sameFolder,
+  sortRows,
+} from '@/storage';
 
+import { InlineRename } from './InlineRename';
 import { type RowActions, StoredList } from './StoredRow';
+
+/** What the browse panel does with folders (#491); the page decides how it is stored. */
+export interface FolderActions {
+  /** Puts documents in a folder (a name as typed or chosen), or in none (null, Unfiled). */
+  readonly onMove: (docs: readonly DocumentSummary[], folder: string | null) => void;
+  readonly onRenameFolder: (from: string, to: string) => void;
+  readonly onDeleteFolder: (name: string, count: number) => void;
+}
 
 interface Props {
   /** Everything stored, kept and unkept. */
   readonly documents: readonly DocumentSummary[];
-  readonly actions: Omit<RowActions, 'selected' | 'onSelect' | 'openGroups'>;
+  readonly actions: Omit<RowActions, 'selected' | 'onSelect' | 'openGroups' | 'showFolder'>;
+  readonly folderActions: FolderActions;
   readonly onClose: () => void;
 }
+
+/** The Move to… menu's values: a folder is `folder:` and its name, so no name can be mistaken for the others. */
+const MOVE_UNFILED = 'unfiled';
+const MOVE_NEW = 'new';
+const FOLDER_PREFIX = 'folder:';
 
 const SORTS: readonly { readonly key: SortKey; readonly label: string }[] = [
   { key: 'updated', label: 'Last updated' },
@@ -24,10 +52,13 @@ const count = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'documen
  * name, sort by update, name or size, tick several and Remove or Keep them
  * at once. The scratch products of one parent are one collapsed line.
  */
-export function BrowseFilesDialog({ documents, actions, onClose }: Props) {
+export function BrowseFilesDialog({ documents, actions, folderActions, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('updated');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [folder, setFolder] = useState<FolderFilter>(ALL_FILES);
+  const [renamingFolder, setRenamingFolder] = useState(false);
+  const [namingFolder, setNamingFolder] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -42,7 +73,12 @@ export function BrowseFilesDialog({ documents, actions, onClose }: Props) {
     };
   }, [onClose]);
 
-  const shown = sortRows(searchRows(documents, query), sort);
+  const { folders, unfiled } = folderCounts(documents);
+  // A folder that is gone (deleted, or its last document moved out) is not one to look in.
+  const filter: FolderFilter =
+    folder.kind === 'folder' && !folders.some((f) => f.name === folder.name) ? ALL_FILES : folder;
+  const narrowed = query.trim() !== '' || filter.kind !== 'all';
+  const shown = sortRows(searchRows(filterByFolder(documents, filter), query), sort);
   const shownIds = shown.map((d) => d.id);
   const allShown = shown.length > 0 && shown.every((d) => selected.has(d.id));
   // A removed or kept document leaves the selection with its row.
@@ -56,6 +92,19 @@ export function BrowseFilesDialog({ documents, actions, onClose }: Props) {
       else next.delete(id);
     }
     setSelected(next);
+  };
+
+  // What is ticked belongs to the view it was ticked in.
+  const look = (next: FolderFilter): void => {
+    setFolder(next);
+    setRenamingFolder(false);
+    setSelected(new Set());
+  };
+
+  const folderNames = folders.map((f) => f.name);
+  const move = (to: string | null): void => {
+    folderActions.onMove(chosen, to);
+    setSelected(new Set());
   };
 
   return (
@@ -102,8 +151,97 @@ export function BrowseFilesDialog({ documents, actions, onClose }: Props) {
             </select>
           </label>
         </div>
+        {(folders.length > 0 || filter.kind !== 'all') && (
+          <div className="browse__folders" role="group" aria-label="Folders">
+            <button
+              type="button"
+              className="button button--small button--toggle features__chip"
+              aria-pressed={filter.kind === 'all'}
+              onClick={() => {
+                look(ALL_FILES);
+              }}
+            >
+              <span className="features__chip-type">All</span>
+              <span className="features__chip-count">{documents.length.toLocaleString()}</span>
+            </button>
+            <button
+              type="button"
+              className="button button--small button--toggle features__chip"
+              aria-pressed={filter.kind === 'unfiled'}
+              onClick={() => {
+                look(UNFILED);
+              }}
+            >
+              <span className="features__chip-type">Unfiled</span>
+              <span className="features__chip-count">{unfiled.toLocaleString()}</span>
+            </button>
+            {folders.map((f) => (
+              <button
+                key={f.name}
+                type="button"
+                className="button button--small button--toggle features__chip"
+                aria-pressed={filter.kind === 'folder' && filter.name === f.name}
+                onClick={() => {
+                  look({ kind: 'folder', name: f.name });
+                }}
+              >
+                <span className="features__chip-type">{f.name}</span>
+                <span className="features__chip-count">{f.count.toLocaleString()}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {filter.kind === 'folder' && (
+          <div className="browse__folder-tools">
+            {renamingFolder ? (
+              <InlineRename
+                value={filter.name}
+                label="Folder name"
+                className="recent__rename browse__folder-name"
+                onCommit={(to) => {
+                  folderActions.onRenameFolder(filter.name, to);
+                  // The folder keeps its place in view under its new name, or the one it joined.
+                  const others = folderNames.filter((n) => !sameFolder(n, filter.name));
+                  const name = resolveFolderName(others, to);
+                  if (name !== null) setFolder({ kind: 'folder', name });
+                }}
+                onDone={() => {
+                  setRenamingFolder(false);
+                }}
+              />
+            ) : (
+              <>
+                <span className="browse__folder-title">Folder {filter.name}</span>
+                <button
+                  type="button"
+                  className="button button--quiet button--small"
+                  data-tip="Give this folder a different name"
+                  onClick={() => {
+                    setRenamingFolder(true);
+                  }}
+                >
+                  Rename folder
+                </button>
+                <button
+                  type="button"
+                  className="button button--quiet button--small"
+                  data-tip="Delete the folder: its documents stay, unfiled"
+                  onClick={() => {
+                    folderActions.onDeleteFolder(
+                      filter.name,
+                      folders.find((f) => f.name === filter.name)?.count ?? 0,
+                    );
+                    look(ALL_FILES);
+                  }}
+                >
+                  Delete folder
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <p className="recent__note" role="status">
-          {query.trim() === ''
+          {!narrowed
             ? count(documents.length)
             : `${count(shown.length)} of ${documents.length.toLocaleString()}`}
           {chosen.length > 0 && `, ${chosen.length.toLocaleString()} selected`}
@@ -121,6 +259,7 @@ export function BrowseFilesDialog({ documents, actions, onClose }: Props) {
                 selected,
                 onSelect: select,
                 openGroups: query.trim() !== '',
+                showFolder: filter.kind !== 'folder',
               }}
             />
           )}
@@ -151,6 +290,45 @@ export function BrowseFilesDialog({ documents, actions, onClose }: Props) {
           >
             Keep selected
           </button>
+          {namingFolder ? (
+            <InlineRename
+              value=""
+              label="New folder name"
+              placeholder="Folder name"
+              className="recent__rename browse__new-folder"
+              onCommit={(name) => {
+                const to = resolveFolderName(folderNames, name);
+                if (to !== null) move(to);
+              }}
+              onDone={() => {
+                setNamingFolder(false);
+              }}
+            />
+          ) : (
+            <select
+              className="panel__select browse__move"
+              aria-label="Move to…"
+              disabled={chosen.length === 0}
+              value=""
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === MOVE_NEW) setNamingFolder(true);
+                else if (v === MOVE_UNFILED) move(null);
+                else if (v.startsWith(FOLDER_PREFIX)) move(v.slice(FOLDER_PREFIX.length));
+              }}
+            >
+              <option value="" disabled>
+                Move to…
+              </option>
+              <option value={MOVE_UNFILED}>Unfiled</option>
+              {folderNames.map((name) => (
+                <option key={name} value={`${FOLDER_PREFIX}${name}`}>
+                  {name}
+                </option>
+              ))}
+              <option value={MOVE_NEW}>New folder…</option>
+            </select>
+          )}
           <button
             type="button"
             className="button"

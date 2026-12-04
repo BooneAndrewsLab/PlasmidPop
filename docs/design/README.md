@@ -395,3 +395,5 @@ the Bench, item 49). The rest stand.
 164. [Watching dependencies: Dependabot updates and a runtime-only audit workflow kept out of the deploy gate](164-dependency-watch.md)
 
 165. [Closing tabs in bulk: a context menu and a menu at the strip's end, a question only for unsent edits](165-close-tabs-menu.md)
+
+166. [Folders in Browse all files: one folder per document, a name on the stored row, Dexie 16, Undo like Remove, carried by backups](166-folders.md)

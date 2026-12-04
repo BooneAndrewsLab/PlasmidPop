@@ -8083,6 +8083,52 @@ button {
   color: var(--ink-2);
 }
 
+.browse__folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.browse__folder-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+
+.browse__folder-title {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent__rename.browse__folder-name,
+.recent__rename.browse__new-folder {
+  margin: 0;
+}
+
+.browse__move {
+  max-width: 100%;
+}
+
+/* A folder's name beside a document's, quieter than the open badge. */
+.recent__badge--folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12em;
+  overflow: hidden;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .browse__list {
   flex: 1;
   min-height: 8rem;
@@ -8284,7 +8330,9 @@ button {
   }
 
   .browse__actions > .button--quiet,
-  .browse__actions > .button--primary {
+  .browse__actions > .button--primary,
+  .browse__actions > .browse__move,
+  .browse__actions > .browse__new-folder {
     flex-basis: 100%;
   }
 }

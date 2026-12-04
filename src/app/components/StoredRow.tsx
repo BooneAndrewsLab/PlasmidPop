@@ -19,6 +19,8 @@ export interface RowActions {
   readonly onSelect?: (ids: readonly string[], on: boolean) => void;
   /** Groups start open (a search is looking inside them). */
   readonly openGroups?: boolean;
+  /** Shows the folder a document is in (#491), when it is in one. */
+  readonly showFolder?: boolean;
 }
 
 function Row({ doc, actions }: { doc: DocumentSummary; actions: RowActions }) {
@@ -59,6 +61,11 @@ function Row({ doc, actions }: { doc: DocumentSummary; actions: RowActions }) {
             {openIds.has(doc.id) && (
               <span className="recent__badge" data-tip="Open in a tab">
                 open
+              </span>
+            )}
+            {actions.showFolder === true && doc.folder !== undefined && (
+              <span className="recent__badge recent__badge--folder" data-tip="Folder">
+                {doc.folder}
               </span>
             )}
           </span>

@@ -53,6 +53,12 @@ const names = (scope: HTMLElement): string[] =>
     .getAllByRole('listitem')
     .map((li) => li.querySelector('.recent__title-text')?.textContent ?? '');
 
+/** Lets a mocked service call resolve and the listing it refreshes settle, inside act. */
+async function settle(): Promise<void> {
+  await act(() => Promise.resolve());
+  await act(() => Promise.resolve());
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   editorStore.dismissRemovalNotice();
@@ -397,5 +403,233 @@ describe('the Undo toast (item 111)', () => {
       await Promise.resolve();
     });
     expect(list.mock.calls.length).toBe(before + 2);
+  });
+});
+
+describe('folders in the browse panel (#491)', () => {
+  const filed = (id: string, folder?: string, over: Partial<DocumentSummary> = {}) =>
+    row(id, { ...(folder === undefined ? {} : { folder }), ...over });
+  const rows = [
+    filed('pUC19', 'Vectors', { updatedAt: 5000 }),
+    filed('pET28', 'Vectors', { updatedAt: 4000 }),
+    filed('GFP', 'Parts', { updatedAt: 3000 }),
+    filed('loose1', undefined, { updatedAt: 2000 }),
+    filed('loose2', undefined, { updatedAt: 1000 }),
+  ];
+  const chip = (dialog: HTMLElement, label: string): HTMLElement =>
+    within(within(dialog).getByRole('group', { name: 'Folders' })).getByRole('button', {
+      name: new RegExp(`^${label}\\d`),
+    });
+
+  it('shows no folder chips while nothing is filed, and offers Move to… anyway', async () => {
+    const dialog = await browse([filed('a'), filed('b')]);
+    expect(within(dialog).queryByRole('group', { name: 'Folders' })).toBeNull();
+    expect(within(dialog).getByLabelText('Move to…')).toBeDisabled();
+  });
+
+  it('has a chip for All, Unfiled and each folder, with counts, and filters by them', async () => {
+    const dialog = await browse(rows);
+    const group = within(dialog).getByRole('group', { name: 'Folders' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['All5', 'Unfiled2', 'Parts1', 'Vectors2']);
+    expect(chip(dialog, 'All')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(chip(dialog, 'Vectors'));
+    expect(names(dialog)).toEqual(['pUC19', 'pET28']);
+    expect(chip(dialog, 'Vectors')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('2 documents of 5');
+    fireEvent.click(chip(dialog, 'Unfiled'));
+    expect(names(dialog)).toEqual(['loose1', 'loose2']);
+    fireEvent.click(chip(dialog, 'All'));
+    expect(names(dialog)).toHaveLength(5);
+  });
+
+  it('searches within the folder, and names the folder on each row of All but not inside it', async () => {
+    const dialog = await browse(rows);
+    const badges = (): (string | null)[] =>
+      [...dialog.querySelectorAll('.recent__badge--folder')].map((b) => b.textContent);
+    expect(badges()).toEqual(['Vectors', 'Vectors', 'Parts']);
+    fireEvent.click(chip(dialog, 'Vectors'));
+    expect(badges()).toEqual([]);
+    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'pet' } });
+    expect(names(dialog)).toEqual(['pET28']);
+    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'gfp' } });
+    expect(within(dialog).getByText('No document matches.')).toBeInTheDocument();
+  });
+
+  it('clears the ticks when the view changes, so Remove never reaches what is out of sight', async () => {
+    const remove = vi.spyOn(persistence, 'removeStoredWithUndo').mockResolvedValue(1);
+    const dialog = await browse(rows);
+    fireEvent.click(within(dialog).getByLabelText('Select GFP'));
+    fireEvent.click(chip(dialog, 'Vectors'));
+    expect(within(dialog).getByRole('status')).not.toHaveTextContent('selected');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Select all shown' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove selected' }));
+    await settle();
+    expect(remove).toHaveBeenCalledWith(['pUC19', 'pET28'], 'Removed 2 documents.');
+  });
+
+  it('moves the ticked documents to a folder, to Unfiled, and clears the ticks', async () => {
+    const move = vi.spyOn(persistence, 'moveStored').mockResolvedValue(1);
+    const dialog = await browse(rows);
+    const select = within(dialog).getByLabelText('Move to…');
+    fireEvent.click(within(dialog).getByLabelText('Select loose1'));
+    fireEvent.click(within(dialog).getByLabelText('Select loose2'));
+    expect(select).toBeEnabled();
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Move to…', 'Unfiled', 'Parts', 'Vectors', 'New folder…']);
+    fireEvent.change(select, { target: { value: 'folder:Parts' } });
+    await settle();
+    expect(move).toHaveBeenCalledWith(
+      ['loose1', 'loose2'],
+      'Parts',
+      'Moved 2 documents to "Parts".',
+    );
+    expect(within(dialog).getByRole('status')).not.toHaveTextContent('selected');
+
+    fireEvent.click(within(dialog).getByLabelText('Select GFP'));
+    fireEvent.change(within(dialog).getByLabelText('Move to…'), { target: { value: 'unfiled' } });
+    await settle();
+    expect(move).toHaveBeenLastCalledWith(['GFP'], null, 'Moved "GFP" to Unfiled.');
+  });
+
+  it('moves into a new folder, named in place, and a name that is already there joins that folder', async () => {
+    const move = vi.spyOn(persistence, 'moveStored').mockResolvedValue(1);
+    const dialog = await browse(rows);
+    fireEvent.click(within(dialog).getByLabelText('Select loose1'));
+    fireEvent.change(within(dialog).getByLabelText('Move to…'), { target: { value: 'new' } });
+    const input = within(dialog).getByLabelText('New folder name');
+    fireEvent.change(input, { target: { value: '  Final   constructs ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(move).toHaveBeenCalledWith(
+      ['loose1'],
+      'Final constructs',
+      'Moved "loose1" to "Final constructs".',
+    );
+    expect(within(dialog).queryByLabelText('New folder name')).toBeNull();
+
+    fireEvent.click(within(dialog).getByLabelText('Select loose2'));
+    fireEvent.change(within(dialog).getByLabelText('Move to…'), { target: { value: 'new' } });
+    fireEvent.change(within(dialog).getByLabelText('New folder name'), {
+      target: { value: 'vectors' },
+    });
+    fireEvent.keyDown(within(dialog).getByLabelText('New folder name'), { key: 'Enter' });
+    await settle();
+    expect(move).toHaveBeenLastCalledWith(['loose2'], 'Vectors', 'Moved "loose2" to "Vectors".');
+  });
+
+  it('makes no move for an empty name or Escape, and Escape does not close the window', async () => {
+    const move = vi.spyOn(persistence, 'moveStored').mockResolvedValue(1);
+    const dialog = await browse(rows);
+    fireEvent.click(within(dialog).getByLabelText('Select loose1'));
+    fireEvent.change(within(dialog).getByLabelText('Move to…'), { target: { value: 'new' } });
+    fireEvent.change(within(dialog).getByLabelText('New folder name'), { target: { value: '  ' } });
+    fireEvent.keyDown(within(dialog).getByLabelText('New folder name'), { key: 'Enter' });
+    fireEvent.change(within(dialog).getByLabelText('Move to…'), { target: { value: 'new' } });
+    fireEvent.keyDown(within(dialog).getByLabelText('New folder name'), { key: 'Escape' });
+    await settle();
+    expect(move).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'All files' })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Select loose1')).toBeChecked();
+  });
+
+  it('moves a whole group of products by ticking it, and keeps the group while they share a folder', async () => {
+    const move = vi.spyOn(persistence, 'moveStored').mockResolvedValue(1);
+    const dialog = await browse([
+      made('p1', 'A', { name: 'ligation 1', folder: 'Cloning' }),
+      made('p2', 'A', { name: 'ligation 2', folder: 'Cloning' }),
+      made('p3', 'A', { name: 'ligation 3' }),
+      row('x'),
+    ]);
+    // In All they are one group of three.
+    expect(within(dialog).getByText('3 products of A')).toBeInTheDocument();
+    fireEvent.click(chip(dialog, 'Cloning'));
+    expect(within(dialog).getByText('2 products of A')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByLabelText('Select the 2 products of A'));
+    fireEvent.change(within(dialog).getByLabelText('Move to…'), { target: { value: 'unfiled' } });
+    await settle();
+    expect(move).toHaveBeenCalledWith(['p1', 'p2'], null, 'Moved 2 documents to Unfiled.');
+  });
+
+  it('renames the folder in view, which stays in view under its new name', async () => {
+    const rename = vi.spyOn(persistence, 'renameFolder').mockResolvedValue(2);
+    const dialog = await browse(rows);
+    expect(within(dialog).queryByRole('button', { name: 'Rename folder' })).toBeNull();
+    fireEvent.click(chip(dialog, 'Vectors'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rename folder' }));
+    const input = within(dialog).getByLabelText('Folder name');
+    fireEvent.change(input, { target: { value: 'Backbones' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(rename).toHaveBeenCalledWith('Vectors', 'Backbones');
+    // The listing the page reads next has the folder under its new name.
+    vi.spyOn(persistence, 'listStored').mockResolvedValue(
+      rows.map((r) => (r.folder === 'Vectors' ? { ...r, folder: 'Backbones' } : r)),
+    );
+    act(() => {
+      editorStore.noteRemoval(9, 'Renamed.');
+    });
+    await settle();
+    expect(within(dialog).queryByLabelText('Folder name')).toBeNull();
+    expect(within(dialog).getByText('Folder Backbones')).toBeInTheDocument();
+    // Escape in the field cancels the rename, not the window.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rename folder' }));
+    fireEvent.keyDown(within(dialog).getByLabelText('Folder name'), { key: 'Escape' });
+    await settle();
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'All files' })).toBeInTheDocument();
+    act(() => {
+      editorStore.dismissRemovalNotice();
+    });
+    await settle();
+  });
+
+  it('deletes the folder in view, naming how many documents become unfiled', async () => {
+    const del = vi.spyOn(persistence, 'deleteFolder').mockResolvedValue(1);
+    const dialog = await browse(rows);
+    fireEvent.click(chip(dialog, 'Vectors'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete folder' }));
+    await settle();
+    expect(del).toHaveBeenCalledWith(
+      'Vectors',
+      'Deleted folder "Vectors": 2 documents are now unfiled.',
+    );
+    // Back to all of them, none removed.
+    expect(chip(dialog, 'All')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(chip(dialog, 'Parts'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete folder' }));
+    await settle();
+    expect(del).toHaveBeenLastCalledWith(
+      'Parts',
+      'Deleted folder "Parts": 1 document is now unfiled.',
+    );
+  });
+
+  it('falls back to All when the folder in view is emptied by a listing without it', async () => {
+    const list = vi.spyOn(persistence, 'listStored');
+    const dialog = await browse(rows);
+    fireEvent.click(chip(dialog, 'Parts'));
+    expect(names(dialog)).toEqual(['GFP']);
+    // The listing now has no Parts documents (moved out, deleted, or undone elsewhere).
+    list.mockResolvedValue(
+      rows.map((r) => (r.folder === 'Parts' ? { ...r, folder: 'Vectors' } : r)),
+    );
+    act(() => {
+      editorStore.noteRemoval(1, 'Moved.');
+    });
+    await act(() => Promise.resolve());
+    await act(() => Promise.resolve());
+    expect(within(dialog).queryByRole('button', { name: /^Parts/ })).toBeNull();
+    expect(names(dialog)).toHaveLength(5);
+    act(() => {
+      editorStore.dismissRemovalNotice();
+    });
+    await settle();
   });
 });

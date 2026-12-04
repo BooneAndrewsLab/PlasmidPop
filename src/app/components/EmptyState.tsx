@@ -15,7 +15,7 @@ import { openExample, openPastedText } from '../openFile';
 import { editorStore } from '../state/editorStore';
 import { persistence } from '../state/persistence';
 import { useEditorState } from '../state/useEditorStore';
-import { BrowseFilesDialog } from './BrowseFilesDialog';
+import { BrowseFilesDialog, type FolderActions } from './BrowseFilesDialog';
 import { StoragePanel } from './StoragePanel';
 import { StoredList } from './StoredRow';
 import { useMediaQuery } from './useMediaQuery';
@@ -127,6 +127,36 @@ export function EmptyState() {
         message,
       ),
     );
+  };
+
+  // Move and the folder changes hold an Undo beside Remove's (#491).
+  const folderActions: FolderActions = {
+    onMove: (docs, folder) => {
+      const only = docs[0];
+      const to = folder === null ? 'Unfiled' : `"${folder}"`;
+      const message =
+        docs.length === 1 && only !== undefined
+          ? `Moved "${only.name}" to ${to}.`
+          : `Moved ${docs.length.toLocaleString()} documents to ${to}.`;
+      report(
+        persistence.moveStored(
+          docs.map((d) => d.id),
+          folder,
+          message,
+        ),
+      );
+    },
+    onRenameFolder: (from, to) => {
+      report(persistence.renameFolder(from, to));
+    },
+    onDeleteFolder: (name, count) => {
+      report(
+        persistence.deleteFolder(
+          name,
+          `Deleted folder "${name}": ${count.toLocaleString()} ${count === 1 ? 'document is' : 'documents are'} now unfiled.`,
+        ),
+      );
+    },
   };
 
   const actions = {
@@ -330,6 +360,7 @@ export function EmptyState() {
         <BrowseFilesDialog
           documents={recent ?? []}
           actions={actions}
+          folderActions={folderActions}
           onClose={() => {
             setBrowsing(false);
           }}

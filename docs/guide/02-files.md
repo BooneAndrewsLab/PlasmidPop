@@ -1015,6 +1015,37 @@ already are), or **Rename** it in place. Tick several, or **Select all shown**,
 and use **Remove selected** (with the same Undo) or **Keep selected** (for
 unkept documents). Escape clears the search box, then closes the window.
 
+### Folders
+
+After a long project the list is still one list. Put documents in **folders**
+to keep a cloning series, a library of parts or a lab member's constructs
+together. A document is in one folder, or in none (**Unfiled**).
+
+- Tick the documents, then choose a folder under **Move to…** (or **Unfiled**
+  to take them out of theirs). **New folder…** asks for a name and puts the
+  ticked documents in it; a name that differs from an existing folder's only
+  in capitals joins that folder. Ticking the line "3 products of AF025746"
+  ticks all three, so a made-from family goes into one folder in two clicks.
+  A message with **Undo** follows, as for Remove: Undo gives each document
+  the folder it had, and it lasts the same ten seconds.
+- Once any folder exists, a row of buttons above the list shows **All**,
+  **Unfiled** and each folder with the number of documents in it; click one
+  to look only at those. Search works within the folder you are looking at.
+  In **All** and **Unfiled**, each document in a folder carries its folder's
+  name. Changing the folder you look at clears the ticks, as does a move, so
+  **Remove selected** never acts on documents you cannot see.
+- With a folder open, **Rename folder** gives it another name (a name that
+  another folder has joins the two) and **Delete folder** deletes it:
+  its documents are not deleted, they become Unfiled, and Undo puts them
+  back. A folder exists while it holds a document, so one emptied by moving
+  its last document out is gone.
+- Moving a document does not count as changing it: **Last updated** stays as
+  it was, and an [unkept](#unkept-documents) document stays unkept.
+- A folder is a note about this browser's storage, like a name in History. It
+  is not written into a file you download or a link you share, and a document
+  opened from a file starts Unfiled. A [backup](#backing-up-and-restoring-everything)
+  carries it. Nothing is uploaded.
+
 ### Unkept documents
 
 Not everything in storage is something you asked for. A cloning run opens a
@@ -1102,6 +1133,10 @@ computer. It merges and never deletes:
   many. So restoring an old backup never takes back later edits.
 - A document that is open in a tab is left alone; close its tab and restore
   again to bring the backup's copy.
+- The [folder](#folders) a document is in is in the backup, and comes back
+  with a document that is added or replaced. A document whose copy here is the
+  same or newer, so is not replaced, stays in the folder it has here. A backup made before folders existed
+  restores every document Unfiled.
 - Whether a document is [unkept](#unkept-documents) is in the backup. A
   backup made before that existed restores everything as kept, and an unkept
   document restored from an old backup is removed on the usual schedule,
