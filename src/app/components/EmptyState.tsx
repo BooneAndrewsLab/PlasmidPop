@@ -133,10 +133,11 @@ export function EmptyState() {
   const tagActions: TagActions = {
     onAddTag: (docs, tag) => {
       const only = docs[0];
-      const message =
+      // Counts the documents the tag really went on, not those selected.
+      const message = (changed: number): string =>
         docs.length === 1 && only !== undefined
           ? `Tagged "${only.name}" "${tag}".`
-          : `Tagged ${docs.length.toLocaleString()} documents "${tag}".`;
+          : `Tagged ${changed.toLocaleString()} ${changed === 1 ? 'document' : 'documents'} "${tag}".`;
       report(
         persistence.tagStored(
           docs.map((d) => d.id),
@@ -147,10 +148,11 @@ export function EmptyState() {
     },
     onRemoveTag: (docs, tag) => {
       const only = docs[0];
-      const message =
+      // Counts the documents that carried the tag, not those selected.
+      const message = (changed: number): string =>
         docs.length === 1 && only !== undefined
           ? `Took "${tag}" off "${only.name}".`
-          : `Took "${tag}" off ${docs.length.toLocaleString()} documents.`;
+          : `Took "${tag}" off ${changed.toLocaleString()} ${changed === 1 ? 'document' : 'documents'}.`;
       report(
         persistence.untagStored(
           docs.map((d) => d.id),

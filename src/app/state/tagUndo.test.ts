@@ -72,6 +72,35 @@ describe('tagging with Undo (#491)', () => {
     expect(await tags(service)).toEqual({ a: ['Parts', 'X'], b: ['Parts'], c: [] });
   });
 
+  it('counts only the documents that carried the tag, and says nothing was held when none did', async () => {
+    const { service } = await setup();
+    await service.tagStored(['a', 'b', 'c'], 'x', 'm');
+    await service.tagStored(['a', 'b'], 'vector', 'm');
+    editorStore.dismissRemovalNotice();
+    const said = (n: number): string => `Took ${n.toString()} off`;
+    expect(await service.untagStored(['a', 'b', 'c'], 'vector', said)).not.toBeNull();
+    expect(editorStore.getState().removalNotices.map((r) => r.message)).toEqual(['Took 2 off']);
+    editorStore.dismissRemovalNotice();
+    expect(await service.untagStored(['c'], 'vector', said)).toBeNull();
+    expect(editorStore.getState().removalNotices).toEqual([]);
+    expect(editorStore.getState().error).toContain('Nothing to take off');
+  });
+
+  it('counts only the documents a tag went on, and notes those that had it', async () => {
+    const { service } = await setup();
+    await service.tagStored(['a'], 'Parts', 'm');
+    editorStore.dismissRemovalNotice();
+    const said = (n: number): string => `Tagged ${n.toString()}.`;
+    expect(await service.tagStored(['a', 'b', 'c'], 'parts', said)).not.toBeNull();
+    expect(editorStore.getState().removalNotices.map((r) => r.message)).toEqual([
+      'Tagged 2. 1 already has it.',
+    ]);
+    editorStore.dismissRemovalNotice();
+    expect(await service.tagStored(['a', 'b'], 'Parts', said)).toBeNull();
+    expect(editorStore.getState().removalNotices).toEqual([]);
+    expect(editorStore.getState().error).toContain('has "Parts" already');
+  });
+
   it('tidies the name, and puts up nothing when nothing changes', async () => {
     const { service } = await setup();
     expect(await service.tagStored(['a'], '  New   set ', 'm')).not.toBeNull();

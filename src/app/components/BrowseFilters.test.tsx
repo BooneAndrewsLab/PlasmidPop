@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { says } from '@/test/tagMessage';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { type DocumentSummary } from '@/storage';
@@ -271,7 +272,11 @@ describe('Browse all files: actions on a made-from group (#491, stage C)', () =>
     const dialog = await browse([made('p1', 'pUC19'), made('p2', 'pUC19'), row('other')]);
     fireEvent.click(within(group(dialog, 'pUC19')).getByRole('button', { name: 'Tag family' }));
     await settle();
-    expect(tagStored).toHaveBeenCalledWith(['p1', 'p2'], 'pUC19', 'Tagged 2 documents "pUC19".');
+    expect(tagStored).toHaveBeenCalledWith(
+      ['p1', 'p2'],
+      'pUC19',
+      says(2, 'Tagged 2 documents "pUC19".'),
+    );
   });
 
   it('joins a tag already named like the parent, whatever the case', async () => {
@@ -283,7 +288,11 @@ describe('Browse all files: actions on a made-from group (#491, stage C)', () =>
     ]);
     fireEvent.click(within(group(dialog, 'puc19')).getByRole('button', { name: 'Tag family' }));
     await settle();
-    expect(tagStored).toHaveBeenCalledWith(['p1', 'p2'], 'PUC19', 'Tagged 2 documents "PUC19".');
+    expect(tagStored).toHaveBeenCalledWith(
+      ['p1', 'p2'],
+      'PUC19',
+      says(2, 'Tagged 2 documents "PUC19".'),
+    );
   });
 
   it('acts only on the products a search leaves in the group', async () => {

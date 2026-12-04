@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { says } from '@/test/tagMessage';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { type DocumentSummary } from '@/storage';
@@ -160,7 +161,7 @@ describe('Remove tag… in the browse panel (#491)', () => {
     expect(untag).toHaveBeenCalledWith(
       ['both', 'part only', 'plain'],
       'part',
-      'Took "part" off 3 documents.',
+      says(3, 'Took "part" off 3 documents.'),
     );
   });
 
@@ -173,6 +174,10 @@ describe('Remove tag… in the browse panel (#491)', () => {
     });
     await act(() => Promise.resolve());
     await act(() => Promise.resolve());
-    expect(untag).toHaveBeenCalledWith(['x only'], 'Project X', 'Took "Project X" off "x only".');
+    expect(untag).toHaveBeenCalledWith(
+      ['x only'],
+      'Project X',
+      says(1, 'Took "Project X" off "x only".'),
+    );
   });
 });

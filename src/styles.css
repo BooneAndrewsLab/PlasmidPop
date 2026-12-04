@@ -8161,20 +8161,53 @@ button {
 .recent__rename.browse__tag-name,
 .recent__rename.browse__new-tag {
   margin: 0;
+  /* A real width: with a basis of 0 the field is squeezed to a caret by its
+     siblings. It wraps to a row of its own before it gets narrower. */
+  flex: 1 1 11rem;
+  min-width: 11rem;
 }
 
 .browse__tag-menu {
   max-width: 100%;
 }
 
-/* A tag's name beside a document's, quieter than the open badge. */
+/* The tag chips: a tinted surface with a visible edge, the count as legible
+   as the name, and a chosen one filled in the accent as the open badge is. */
+.browse__tags .features__chip {
+  border-color: var(--ink-3);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--ink);
+}
+
+.browse__tags .features__chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+}
+
+.browse__tags .features__chip-count {
+  color: var(--ink-2);
+}
+
+.browse__tags .features__chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+
+.browse__tags .features__chip[aria-pressed='true'] .features__chip-count {
+  color: inherit;
+}
+
+/* A tag's name beside a document's: tinted and edged, so it reads on the
+   dialog's surface in both themes, yet quieter than the filled open badge. */
 .recent__badge--tag {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 12em;
   overflow: hidden;
-  background: var(--surface-3);
-  color: var(--ink-2);
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

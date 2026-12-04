@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { says } from '@/test/tagMessage';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { type DocumentSummary, RECENT_FILES_LIMIT, REMOVAL_HOLD_MS } from '@/storage';
@@ -488,7 +489,11 @@ describe('tags in the browse panel (#491)', () => {
     ).toEqual(['Add tag…', 'Parts', 'Vectors', 'New tag…']);
     fireEvent.change(select, { target: { value: 'tag:Parts' } });
     await settle();
-    expect(add).toHaveBeenCalledWith(['loose1', 'loose2'], 'Parts', 'Tagged 2 documents "Parts".');
+    expect(add).toHaveBeenCalledWith(
+      ['loose1', 'loose2'],
+      'Parts',
+      says(2, 'Tagged 2 documents "Parts".'),
+    );
     // The ticks stay, so a second tag can go on the same documents.
     expect(within(dialog).getByRole('status')).toHaveTextContent('2 of 5 selected');
     fireEvent.change(within(dialog).getByLabelText('Add tag…'), {
@@ -498,7 +503,7 @@ describe('tags in the browse panel (#491)', () => {
     expect(add).toHaveBeenLastCalledWith(
       ['loose1', 'loose2'],
       'Vectors',
-      'Tagged 2 documents "Vectors".',
+      says(2, 'Tagged 2 documents "Vectors".'),
     );
   });
 
@@ -514,7 +519,7 @@ describe('tags in the browse panel (#491)', () => {
     expect(add).toHaveBeenCalledWith(
       ['loose1'],
       'Final constructs',
-      'Tagged "loose1" "Final constructs".',
+      says(1, 'Tagged "loose1" "Final constructs".'),
     );
     expect(within(dialog).queryByLabelText('New tag name')).toBeNull();
 
@@ -528,7 +533,7 @@ describe('tags in the browse panel (#491)', () => {
     expect(add).toHaveBeenLastCalledWith(
       ['loose1', 'loose2'],
       'Vectors',
-      'Tagged 2 documents "Vectors".',
+      says(2, 'Tagged 2 documents "Vectors".'),
     );
   });
 
@@ -564,7 +569,11 @@ describe('tags in the browse panel (#491)', () => {
       target: { value: 'tag:Cloning' },
     });
     await settle();
-    expect(untag).toHaveBeenCalledWith(['p1', 'p2'], 'Cloning', 'Took "Cloning" off 2 documents.');
+    expect(untag).toHaveBeenCalledWith(
+      ['p1', 'p2'],
+      'Cloning',
+      says(2, 'Took "Cloning" off 2 documents.'),
+    );
   });
 
   it('renames the tag in view, which stays in view under its new name', async () => {

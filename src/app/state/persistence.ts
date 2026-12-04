@@ -178,6 +178,13 @@ async function wouldAskTheUser(): Promise<boolean> {
  */
 const BENCH_IN_FRONT = '<bench>';
 
+/** A tag change's toast: a text, or one made from how many documents it really changed. */
+export type TagMessage = string | ((changed: number) => string);
+
+function tagMessageFor(message: TagMessage, changed: number): string {
+  return typeof message === 'string' ? message : message(changed);
+}
+
 export class PersistenceService {
   private readonly autosaved = new Map<string, Autosaved>();
   /** The shelf as last written, so an unchanged one is not written again. */
@@ -993,25 +1000,49 @@ export class PersistenceService {
    * A tag is not part of the document: one open in a tab is tagged like any
    * other.
    */
-  async tagStored(ids: readonly string[], tag: string, message: string): Promise<number | null> {
+  async tagStored(
+    ids: readonly string[],
+    tag: string,
+    message: TagMessage,
+  ): Promise<number | null> {
     const name = normalizeTagName(tag);
     if (ids.length === 0 || name === null) return null;
     const { changed, full } = await this.repo.addTag(ids, name);
+    const had = new Set(ids).size - changed.size - full;
     const left =
       full === 0
         ? ''
         : ` ${full.toLocaleString()} ${full === 1 ? 'document has' : 'documents have'} ${MAX_TAGS_PER_DOCUMENT.toString()} tags already and ${full === 1 ? 'was' : 'were'} left out.`;
+    // Documents that had the tag already are not counted as tagged.
+    const already =
+      had > 0 ? ` ${had.toLocaleString()} already ${had === 1 ? 'has' : 'have'} it.` : '';
     if (changed.size === 0) {
       if (full > 0) editorStore.fail(`Not tagged.${left}`);
+      else if (ids.length > 0)
+        editorStore.fail(
+          `Not tagged: ${had === 1 ? 'the document has' : 'every document has'} "${name}" already.`,
+        );
       return null;
     }
-    return this.holdTagUndo(changed, `${message}${left}`);
+    return this.holdTagUndo(changed, `${tagMessageFor(message, changed.size)}${already}${left}`);
   }
 
-  /** Takes a tag off stored documents, with an Undo. Null when none of them had it. */
-  async untagStored(ids: readonly string[], tag: string, message: string): Promise<number | null> {
+  /**
+   * Takes a tag off stored documents, with an Undo. The message counts only
+   * the documents that had it. Null when none of them did.
+   */
+  async untagStored(
+    ids: readonly string[],
+    tag: string,
+    message: TagMessage,
+  ): Promise<number | null> {
     if (ids.length === 0) return null;
-    return this.holdTagUndo(await this.repo.removeTag(ids, tag), message);
+    const changed = await this.repo.removeTag(ids, tag);
+    if (changed.size === 0) {
+      editorStore.fail(`Nothing to take off: no selected document has "${tag}".`);
+      return null;
+    }
+    return this.holdTagUndo(changed, tagMessageFor(message, changed.size));
   }
 
   /**
