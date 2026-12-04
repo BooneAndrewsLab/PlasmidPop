@@ -27,6 +27,9 @@ import {
   REMOVAL_HOLD_MS,
   getRepository,
   historyRow,
+  normalizeFolderName,
+  resolveFolderName,
+  sameFolder,
   versionChecksums,
   pickOpenFiles,
   pickSaveFile,
@@ -901,7 +904,12 @@ export class PersistenceService {
    */
   private held = new Map<
     number,
-    { ids: readonly string[]; timer: ReturnType<typeof setTimeout> }
+    {
+      ids: readonly string[];
+      timer: ReturnType<typeof setTimeout>;
+      /** Set for a change of folders (#491), not a removal: what Undo does, and `ids` is empty. */
+      revert?: () => Promise<unknown>;
+    }
   >();
   private nextRemovalKey = 1;
 
@@ -954,9 +962,83 @@ export class PersistenceService {
     if (held === undefined) return false;
     clearTimeout(held.timer);
     this.held.delete(which);
+    if (held.revert !== undefined) {
+      // The toast stays until the folders are back, so the listing it
+      // refreshes on going is the restored one.
+      held
+        .revert()
+        .catch((e: unknown) => {
+          editorStore.fail(e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => {
+          editorStore.dismissRemovalNotice(which);
+        });
+      return true;
+    }
     this.repo.restoreRemoved(held.ids);
     editorStore.dismissRemovalNotice(which);
     return true;
+  }
+
+  /**
+   * Puts stored documents in a folder, or takes them out of theirs (null for
+   * Unfiled), with an Undo beside those of removals (#491, item 166). The
+   * change is made at once and written; Undo, for as long as the removal
+   * hold, gives each document the folder it had. Gives the toast's key, null
+   * when nothing was changed (no documents, a name with nothing in it, or
+   * every document already there). A folder is not part of the document: a
+   * document open in a tab is moved like any other.
+   */
+  async moveStored(
+    ids: readonly string[],
+    folder: string | null,
+    message: string,
+  ): Promise<number | null> {
+    const name = folder === null ? null : normalizeFolderName(folder);
+    if (ids.length === 0 || (folder !== null && name === null)) return null;
+    const previous = await this.repo.setFolder(ids, name);
+    return this.holdFolderUndo(previous, name, message);
+  }
+
+  /**
+   * Deletes a folder: its documents become Unfiled, none is removed, and Undo
+   * gives them back. Null when the folder holds nothing.
+   */
+  async deleteFolder(folder: string, message: string): Promise<number | null> {
+    const previous = await this.repo.deleteFolder(folder);
+    return this.holdFolderUndo(previous, null, message);
+  }
+
+  /** Renames a folder, or joins it to the one that has the new name; gives how many documents it holds. */
+  async renameFolder(from: string, to: string): Promise<number> {
+    const listed = await this.repo.list();
+    const others = [...new Set(listed.map((d) => d.folder))].filter(
+      (f): f is string => f !== undefined && !sameFolder(f, from),
+    );
+    const name = resolveFolderName(others, to);
+    return name === null ? 0 : this.repo.renameFolder(from, name);
+  }
+
+  /** The toast and the timer of a change of folders: what each document had goes back on Undo. */
+  private holdFolderUndo(
+    previous: ReadonlyMap<string, string | null>,
+    now: string | null,
+    message: string,
+  ): number | null {
+    const changed = [...previous].filter(([, was]) => was !== now);
+    if (changed.length === 0) return null;
+    const key = this.nextRemovalKey++;
+    const at = Date.now();
+    this.held.set(key, {
+      ids: [],
+      timer: setTimeout(() => {
+        this.held.delete(key);
+        editorStore.dismissRemovalNotice(key);
+      }, REMOVAL_HOLD_MS),
+      revert: () => this.repo.assignFolders(changed),
+    });
+    editorStore.noteRemoval(key, message, at);
+    return key;
   }
 
   /** Carries out one held removal, now. */

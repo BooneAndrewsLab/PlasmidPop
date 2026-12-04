@@ -136,6 +136,8 @@ export interface DocumentSummary {
   /** What it was first made from (item 111), when it has a lineage; for grouping products. */
   readonly parentChecksum?: string;
   readonly parentName?: string;
+  /** The folder it is in (#491, item 166); absent when Unfiled. */
+  readonly folder?: string;
 }
 
 /**
@@ -293,6 +295,8 @@ export class DocumentRepository {
           now,
           // With the history: left alone, deleted, or written.
           row === undefined ? (existing?.versions ?? []) : row === null ? [] : preparedVersions,
+          // Saving a document never moves it out of its folder.
+          existing?.folder,
         );
         await this.db.documents.put(stored);
         await this.db.summaries.put(summaryOf(stored));
@@ -313,6 +317,7 @@ export class DocumentRepository {
     createdAt: number,
     now: number,
     versions: readonly string[],
+    folder: string | undefined,
   ): StoredDocument {
     const origin = provenance.origin;
     const checksum = documentChecksum(doc)?.text;
@@ -345,6 +350,7 @@ export class DocumentRepository {
       ...(provenance.derived ? { derived: true } : {}),
       ...(cloneCheck != null && cloneCheck.checksum === checksum ? { cloneCheck } : {}),
       ...(versions.length === 0 ? {} : { versions: [...versions] }),
+      ...(folder === undefined ? {} : { folder }),
     };
   }
 
@@ -640,6 +646,7 @@ export class DocumentRepository {
         updatedAt: s.updatedAt,
         ...(s.parentChecksum === undefined ? {} : { parentChecksum: s.parentChecksum }),
         ...(s.parentName === undefined ? {} : { parentName: s.parentName }),
+        ...(s.folder === undefined ? {} : { folder: s.folder }),
       }));
   }
 
@@ -653,6 +660,63 @@ export class DocumentRepository {
       }
     });
     return kept;
+  }
+
+  /**
+   * Puts documents in a folder, or takes them out of theirs (null), without
+   * touching their times (#491, item 166): a folder is a note about storage,
+   * not an edit, so "Last updated" does not move. Gives each document that
+   * was there with the folder it had (null for none), which is what puts it
+   * back. A name must already be normalised (`resolveFolderName`).
+   */
+  async setFolder(
+    ids: readonly string[],
+    folder: string | null,
+  ): Promise<Map<string, string | null>> {
+    return this.assignFolders(ids.map((id) => [id, folder] as const));
+  }
+
+  /** Gives each document the folder paired with it (null for none): `setFolder` for several folders at once, as an Undo needs. */
+  async assignFolders(
+    assignments: readonly (readonly [string, string | null])[],
+  ): Promise<Map<string, string | null>> {
+    const previous = new Map<string, string | null>();
+    await this.db.transaction('rw', this.db.documents, this.db.summaries, async () => {
+      for (const [id, folder] of assignments) {
+        const summary = await this.db.summaries.get(id);
+        if (summary === undefined) continue;
+        previous.set(id, summary.folder ?? null);
+        // `undefined` takes the field off the row: Unfiled has no field.
+        const change = { folder: folder ?? undefined };
+        await this.db.documents.update(id, change);
+        await this.db.summaries.update(id, change);
+      }
+    });
+    return previous;
+  }
+
+  /** The ids of the documents in a folder, from the index. */
+  async inFolder(folder: string): Promise<string[]> {
+    return this.db.summaries.where('folder').equals(folder).primaryKeys();
+  }
+
+  /**
+   * Renames a folder: its documents take the new name (one that another
+   * folder already has joins them, so the two become one). Gives how many.
+   */
+  async renameFolder(from: string, to: string): Promise<number> {
+    if (from === to) return 0;
+    const ids = await this.inFolder(from);
+    await this.setFolder(ids, to);
+    return ids.length;
+  }
+
+  /**
+   * Deletes a folder: its documents become Unfiled and none is removed.
+   * Gives what each had, so that Undo can put them back.
+   */
+  async deleteFolder(folder: string): Promise<Map<string, string | null>> {
+    return this.setFolder(await this.inFolder(folder), null);
   }
 
   /**

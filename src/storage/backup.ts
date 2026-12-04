@@ -1,6 +1,7 @@
 import { FormatError, parseGenBank, readZip, writeZip } from '@/io';
 
 import { type PlasmidPopDb, type StoredDocument, getDb, parentOfText, summaryOf } from './db';
+import { normalizeFolderName } from './folders';
 import { type StoredHistory, isStoredHistory } from './historyFormat';
 
 /**
@@ -278,8 +279,11 @@ export async function restoreBackup(
           // from the text, as the upgrade does. One that has both is trusted.
           // `versions` is indexed, so only a list of strings goes back in;
           // a backup from before item 162 has none, and the document gets
-          // its own at its next save.
-          const { parentChecksum, parentName, versions, ...rest } = document;
+          // its own at its next save. The folder (#491) is the user's note
+          // about storage: a backup from before folders has none, which is
+          // Unfiled, and one that is not a usable name is Unfiled too.
+          const { parentChecksum, parentName, versions, folder, ...rest } = document;
+          const folderName = normalizeFolderName(folder);
           const untrusted: unknown = versions;
           const versionList: string[] = Array.isArray(untrusted)
             ? untrusted.filter((v): v is string => typeof v === 'string')
@@ -292,6 +296,7 @@ export async function restoreBackup(
             ...rest,
             kind: document.kind ?? 'file',
             ...(versionList.length === 0 ? {} : { versions: versionList }),
+            ...(folderName === null ? {} : { folder: folderName }),
             ...(parent === null
               ? {}
               : { parentChecksum: parent.checksum, parentName: parent.name }),

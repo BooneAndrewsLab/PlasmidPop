@@ -130,6 +130,13 @@ export interface StoredDocument {
    * before it, and on a document with none. Not indexed, so no new version.
    */
   readonly cloneCheck?: StoredCloneCheck;
+  /**
+   * The folder the user put this document in (#491, item 166), a name; absent
+   * for an Unfiled document and in every row from before version 16. A note
+   * about this browser's storage: it is in no GenBank text, download or
+   * link, but a backup carries it. Indexed from version 16.
+   */
+  readonly folder?: string | undefined;
 }
 
 /**
@@ -150,6 +157,7 @@ export interface StoredSummary {
   readonly updatedAt: number;
   readonly parentChecksum?: string;
   readonly parentName?: string;
+  readonly folder?: string | undefined;
 }
 
 /** The summary of a stored row: its small fields, none of its text. */
@@ -166,6 +174,7 @@ export function summaryOf(row: StoredDocument): StoredSummary {
     updatedAt: row.updatedAt,
     ...(row.parentChecksum === undefined ? {} : { parentChecksum: row.parentChecksum }),
     ...(row.parentName === undefined ? {} : { parentName: row.parentName }),
+    ...(row.folder === undefined ? {} : { folder: row.folder }),
   };
 }
 
@@ -425,6 +434,14 @@ export class PlasmidPopDb extends Dexie {
     // upgrade that a single bad row could stop.
     this.version(15).stores({
       documents: 'id, updatedAt, name, checksum, kind, *versions',
+    });
+    // Version 16 indexes the folder of a document and of its summary
+    // (#491, item 166), so renaming or deleting a folder finds its documents
+    // without reading any. No row is rewritten: a row with no `folder` is
+    // Unfiled, and an index leaves such rows out.
+    this.version(16).stores({
+      documents: 'id, updatedAt, name, checksum, kind, *versions, folder',
+      summaries: 'id, updatedAt, folder',
     });
   }
 }
