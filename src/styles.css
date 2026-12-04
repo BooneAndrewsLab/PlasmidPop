@@ -2513,6 +2513,10 @@ button {
 .doctabs__menu--context {
   position: fixed;
   right: auto;
+  /* As wide as the longest label, like the end menu, never window-wide. */
+  width: max-content;
+  min-width: 12rem;
+  max-width: min(20rem, calc(100vw - 16px));
 }
 
 .doctabs__menu .menu__item:disabled {

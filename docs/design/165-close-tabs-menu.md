@@ -18,7 +18,9 @@ Built:
   so the end menu is the phone route (the long press that raises
   `contextmenu` on Android also works).
 - Closing only closes tabs: documents stay stored, and Recent files keeps its
-  entries. A bulk close asks first only when a closing tab has the dirty dot,
-  and says so. Close tab does not ask, as the x and Alt+W never did.
+  entries. Every action in the menus, Close tab included, asks first when a
+  closing tab has the dirty dot, and says how many hold edits. The x on a tab
+  and Alt+W never ask (the edits stay in Recent files); the menu is the
+  deliberate route, so it confirms.
 - No new key binding: Alt+W already closes the front tab, and a chord for
   Close other tabs was judged not worth it. `14-shortcuts.md` is unchanged.

@@ -46,7 +46,7 @@ export function DocumentTabs() {
   const run = (action: TabCloseAction, target: string | null): void => {
     const ids = tabsToClose(action, infos, target);
     if (ids.length === 0) return;
-    const dirty = action === 'tab' ? 0 : dirtyAmong(infos, ids);
+    const dirty = dirtyAmong(infos, ids);
     if (dirty > 0) setAsking({ ids, dirty });
     else closeTabs(ids);
   };
@@ -165,6 +165,9 @@ export function DocumentTabs() {
     </nav>
   );
 }
+
+/** The context menu's width plus a margin (measured about 200 px; styles.css caps it at 20rem). */
+const MENU_WIDTH = 220;
 
 function closeTabs(ids: readonly string[]): void {
   if (ids.length === 1) editorStore.closeDocument(ids[0]);
@@ -286,7 +289,7 @@ function TabContextMenu({
     };
   }, [onClose]);
   // Kept inside the window: a tab at the right edge would open it off-screen.
-  const left = Math.max(8, Math.min(menu.x, window.innerWidth - 240));
+  const left = Math.max(8, Math.min(menu.x, window.innerWidth - MENU_WIDTH));
   const top = Math.max(8, Math.min(menu.y, window.innerHeight - 200));
   return (
     <div
@@ -333,19 +336,19 @@ function ConfirmClose({
         aria-describedby="close-tabs-body"
       >
         <h2 id="close-tabs-title" className="dialog__title">
-          Close {count} tabs?
+          {count === 1 ? 'Close this tab?' : `Close ${String(count)} tabs?`}
         </h2>
         <p id="close-tabs-body" className="dialog__body">
-          {dirty === 1 ? '1 of them has' : `${String(dirty)} of them have`} changes that were not
-          downloaded (the dot after the name). Closing keeps the work in this browser, under Recent
-          files, but it is not in a file until you download it.
+          {count === 1 ? 'It has' : dirty === 1 ? '1 of them has' : `${String(dirty)} of them have`}{' '}
+          changes that were not downloaded (the dot after the name). Closing keeps the work in this
+          browser, under Recent files, but it is not in a file until you download it.
         </p>
         <div className="dialog__actions">
           <button ref={cancel} type="button" className="button" onClick={onCancel}>
             Cancel
           </button>
           <button type="button" className="button button--primary" onClick={onConfirm}>
-            Close tabs
+            {count === 1 ? 'Close tab' : 'Close tabs'}
           </button>
         </div>
       </div>

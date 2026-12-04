@@ -66,10 +66,24 @@ describe('the tab context menu', () => {
     expect(names()).toEqual(['a', 'c']);
   });
 
-  it('closes just the one tab, with no question even if it has edits', () => {
+  it('closes just the one tab without asking when it has no edits', () => {
+    render(<DocumentTabs />);
+    fireEvent.click(within(contextMenu('b')).getByRole('menuitem', { name: 'Close tab' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(names()).toEqual(['a', 'c', 'd']);
+  });
+
+  it('asks before Close tab on a tab with unsent edits', () => {
     edit(ids.b);
     render(<DocumentTabs />);
     fireEvent.click(within(contextMenu('b')).getByRole('menuitem', { name: 'Close tab' }));
+    const ask = screen.getByRole('alertdialog');
+    expect(ask).toHaveTextContent('Close this tab?');
+    expect(ask).toHaveTextContent('It has changes');
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(names()).toHaveLength(4);
+    fireEvent.click(within(contextMenu('b')).getByRole('menuitem', { name: 'Close tab' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close tab' }));
     expect(names()).toEqual(['a', 'c', 'd']);
   });
 
