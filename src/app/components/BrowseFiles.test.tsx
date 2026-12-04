@@ -170,7 +170,7 @@ describe('the Browse all files panel (item 111)', () => {
     expect(removeButton).toBeDisabled();
     fireEvent.click(within(dialog).getByLabelText('Select pUC19'));
     fireEvent.click(within(dialog).getByLabelText('Select pET28'));
-    expect(within(dialog).getByRole('status')).toHaveTextContent('2 selected');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('2 of 9 selected');
     fireEvent.click(removeButton);
     expect(remove).toHaveBeenCalledWith(['pUC19', 'pET28'], 'Removed 2 documents.');
     expect(within(dialog).getByRole('status')).not.toHaveTextContent('selected');

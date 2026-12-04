@@ -16,7 +16,8 @@ export interface RowActions {
   readonly onRemove: (docs: readonly DocumentSummary[]) => void;
   /** Present in the browse panel: which rows are ticked, and ticking them. */
   readonly selected?: ReadonlySet<string>;
-  readonly onSelect?: (ids: readonly string[], on: boolean) => void;
+  /** `range` is a Shift-click: a row's box then ticks everything since the last one ticked. */
+  readonly onSelect?: (ids: readonly string[], on: boolean, range?: boolean) => void;
   /** Groups start open (a search is looking inside them). */
   readonly openGroups?: boolean;
   /** Shows the folder a document is in (#491), when it is in one. */
@@ -33,8 +34,14 @@ function Row({ doc, actions }: { doc: DocumentSummary; actions: RowActions }) {
           className="recent__select"
           aria-label={`Select ${doc.name}`}
           checked={selected?.has(doc.id) ?? false}
+          onMouseDown={(e) => {
+            // A Shift-click would also select the text between the rows.
+            if (e.shiftKey) e.preventDefault();
+          }}
           onChange={(e) => {
-            onSelect([doc.id], e.target.checked);
+            // The change of a checkbox is its click, which knows the Shift key.
+            const range = 'shiftKey' in e.nativeEvent && e.nativeEvent.shiftKey === true;
+            onSelect([doc.id], e.target.checked, range);
           }}
         />
       )}

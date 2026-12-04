@@ -5,14 +5,21 @@ import {
   type FolderFilter,
   type SortKey,
   ALL_FILES,
+  STALE_DAYS,
   UNFILED,
+  capOpen,
+  displayOrder,
   filterByFolder,
   folderCounts,
   groupByParent,
+  idsBetween,
+  invertWithin,
   resolveFolderName,
   searchRows,
   sameFolder,
   sortRows,
+  staleIds,
+  unkeptIds,
 } from '@/storage';
 
 import { InlineRename } from './InlineRename';
@@ -26,11 +33,23 @@ export interface FolderActions {
   readonly onDeleteFolder: (name: string, count: number) => void;
 }
 
+/** What the panel does with a selection beyond Keep, Remove and Move (#491, stage B). */
+export interface SelectionActions {
+  /** Writes the documents as one ZIP of GenBank files and downloads it. */
+  readonly onDownloadZip: (docs: readonly DocumentSummary[]) => void;
+  /** Opens the documents in tabs, the first in front; the panel has already capped how many. */
+  readonly onOpenMany: (docs: readonly DocumentSummary[]) => void;
+}
+
+/** Most documents "Open selected in tabs" opens at once: a hundred tabs is the problem this panel is for. */
+export const MAX_OPEN_AT_ONCE = 10;
+
 interface Props {
   /** Everything stored, kept and unkept. */
   readonly documents: readonly DocumentSummary[];
   readonly actions: Omit<RowActions, 'selected' | 'onSelect' | 'openGroups' | 'showFolder'>;
   readonly folderActions: FolderActions;
+  readonly selectionActions: SelectionActions;
   readonly onClose: () => void;
 }
 
@@ -52,7 +71,13 @@ const count = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'documen
  * name, sort by update, name or size, tick several and Remove or Keep them
  * at once. The scratch products of one parent are one collapsed line.
  */
-export function BrowseFilesDialog({ documents, actions, folderActions, onClose }: Props) {
+export function BrowseFilesDialog({
+  documents,
+  actions,
+  folderActions,
+  selectionActions,
+  onClose,
+}: Props) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('updated');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -60,6 +85,10 @@ export function BrowseFilesDialog({ documents, actions, folderActions, onClose }
   const [renamingFolder, setRenamingFolder] = useState(false);
   const [namingFolder, setNamingFolder] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  // The row last ticked by itself: where a Shift-click range starts.
+  const anchor = useRef<string | null>(null);
+  // The age selection counts from when the panel was opened.
+  const [openedAt] = useState(() => Date.now());
 
   useEffect(() => {
     searchRef.current?.focus();
@@ -79,19 +108,40 @@ export function BrowseFilesDialog({ documents, actions, folderActions, onClose }
     folder.kind === 'folder' && !folders.some((f) => f.name === folder.name) ? ALL_FILES : folder;
   const narrowed = query.trim() !== '' || filter.kind !== 'all';
   const shown = sortRows(searchRows(filterByFolder(documents, filter), query), sort);
-  const shownIds = shown.map((d) => d.id);
-  const allShown = shown.length > 0 && shown.every((d) => selected.has(d.id));
-  // A removed or kept document leaves the selection with its row.
-  const chosen = documents.filter((d) => selected.has(d.id));
+  const grouped = groupByParent(shown);
+  // The order the list shows, which a Shift-click range and the actions follow.
+  const order = displayOrder(grouped);
+  const byId = new Map(shown.map((d) => [d.id, d]));
+  // Only what is shown counts: a tick on a row the search hides waits for the
+  // row to come back, and no action reaches it.
+  const chosen = order.flatMap((id) => {
+    const d = byId.get(id);
+    return d !== undefined && selected.has(id) ? [d] : [];
+  });
+  const allShown = shown.length > 0 && chosen.length === shown.length;
   const chosenScratch = chosen.filter((d) => d.kind === 'scratch');
+  const unkept = unkeptIds(shown);
+  const stale = staleIds(shown, openedAt);
+  const { open: toOpen, left } = capOpen(chosen, MAX_OPEN_AT_ONCE);
 
-  const select = (ids: readonly string[], on: boolean): void => {
+  const select = (ids: readonly string[], on: boolean, range = false): void => {
+    const only = ids.length === 1 ? ids[0] : undefined;
+    const targets =
+      range && only !== undefined && anchor.current !== null
+        ? idsBetween(order, anchor.current, only)
+        : ids;
     const next = new Set(selected);
-    for (const id of ids) {
+    for (const id of targets) {
       if (on) next.add(id);
       else next.delete(id);
     }
+    // A group's box does not move the anchor; a row's does.
+    if (only !== undefined) anchor.current = only;
     setSelected(next);
+  };
+
+  const addAll = (ids: readonly string[]): void => {
+    setSelected(new Set([...selected, ...ids]));
   };
 
   // What is ticked belongs to the view it was ticked in.
@@ -99,6 +149,7 @@ export function BrowseFilesDialog({ documents, actions, folderActions, onClose }
     setFolder(next);
     setRenamingFolder(false);
     setSelected(new Set());
+    anchor.current = null;
   };
 
   const folderNames = folders.map((f) => f.name);
@@ -244,8 +295,55 @@ export function BrowseFilesDialog({ documents, actions, folderActions, onClose }
           {!narrowed
             ? count(documents.length)
             : `${count(shown.length)} of ${documents.length.toLocaleString()}`}
-          {chosen.length > 0 && `, ${chosen.length.toLocaleString()} selected`}
+          {chosen.length > 0 &&
+            `, ${chosen.length.toLocaleString()} of ${shown.length.toLocaleString()} selected`}
         </p>
+        <div className="browse__select" role="group" aria-label="Select">
+          <button
+            type="button"
+            className="button button--quiet button--small"
+            onClick={() => {
+              if (allShown) setSelected(new Set());
+              else addAll(order);
+            }}
+            disabled={shown.length === 0}
+          >
+            {allShown ? 'Clear selection' : 'Select all shown'}
+          </button>
+          <button
+            type="button"
+            className="button button--quiet button--small"
+            data-tip="Tick the rows that are not ticked and untick the ones that are"
+            disabled={shown.length === 0}
+            onClick={() => {
+              setSelected(invertWithin(order, selected));
+            }}
+          >
+            Invert selection
+          </button>
+          <button
+            type="button"
+            className="button button--quiet button--small"
+            data-tip="Add the unkept documents shown to the selection"
+            disabled={unkept.length === 0}
+            onClick={() => {
+              addAll(unkept);
+            }}
+          >
+            Select unkept
+          </button>
+          <button
+            type="button"
+            className="button button--quiet button--small"
+            data-tip={`Add the documents shown that were last updated ${STALE_DAYS.toString()} or more days ago. Storage keeps when a document was last changed, not when it was last opened`}
+            disabled={stale.length === 0}
+            onClick={() => {
+              addAll(stale);
+            }}
+          >
+            Select not updated in {STALE_DAYS} days
+          </button>
+        </div>
         <div className="browse__list">
           {shown.length === 0 ? (
             <p className="recent__note">
@@ -253,7 +351,7 @@ export function BrowseFilesDialog({ documents, actions, folderActions, onClose }
             </p>
           ) : (
             <StoredList
-              entries={groupByParent(shown)}
+              entries={grouped}
               actions={{
                 ...actions,
                 selected,
@@ -264,17 +362,14 @@ export function BrowseFilesDialog({ documents, actions, folderActions, onClose }
             />
           )}
         </div>
+        {left > 0 && (
+          <p className="recent__note browse__cap">
+            Open selected in tabs opens the first {MAX_OPEN_AT_ONCE} of the{' '}
+            {chosen.length.toLocaleString()} selected, in the order shown. Narrow the selection to
+            open others.
+          </p>
+        )}
         <div className="dialog__actions browse__actions">
-          <button
-            type="button"
-            className="button button--quiet"
-            onClick={() => {
-              select(shownIds, !allShown);
-            }}
-            disabled={shown.length === 0}
-          >
-            {allShown ? 'Clear selection' : 'Select all shown'}
-          </button>
           <button
             type="button"
             className="button"
@@ -329,6 +424,34 @@ export function BrowseFilesDialog({ documents, actions, folderActions, onClose }
               <option value={MOVE_NEW}>New folder…</option>
             </select>
           )}
+          <button
+            type="button"
+            className="button"
+            disabled={chosen.length === 0}
+            data-tip="Download the selected documents as one ZIP of GenBank files"
+            onClick={() => {
+              selectionActions.onDownloadZip(chosen);
+            }}
+          >
+            Download as ZIP
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={chosen.length === 0}
+            data-tip={
+              left > 0
+                ? `Opens the first ${MAX_OPEN_AT_ONCE.toString()} of the ${chosen.length.toLocaleString()} selected, in the order shown; narrow the selection to open others`
+                : 'Open the selected documents, each in a tab'
+            }
+            onClick={() => {
+              selectionActions.onOpenMany(toOpen);
+            }}
+          >
+            {left > 0
+              ? `Open first ${MAX_OPEN_AT_ONCE.toString()} in tabs`
+              : 'Open selected in tabs'}
+          </button>
           <button
             type="button"
             className="button"

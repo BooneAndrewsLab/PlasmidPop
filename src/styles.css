@@ -8129,6 +8129,17 @@ button {
   white-space: nowrap;
 }
 
+.browse__select {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+
+.browse__cap {
+  margin: 0 0 8px;
+}
+
 .browse__list {
   flex: 1;
   min-height: 8rem;

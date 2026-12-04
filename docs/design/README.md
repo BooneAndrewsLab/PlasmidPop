@@ -396,4 +396,4 @@ the Bench, item 49). The rest stand.
 
 165. [Closing tabs in bulk: a context menu and a menu at the strip's end, a question only for unsent edits](165-close-tabs-menu.md)
 
-166. [Folders in Browse all files: one folder per document, a name on the stored row, Dexie 16, Undo like Remove, carried by backups](166-folders.md)
+166. [Folders, selection and bulk actions in Browse all files: one folder per document, Dexie 16, Undo like Remove, carried by backups; range select, ZIP of a selection, capped open in tabs](166-folders.md)

@@ -1,12 +1,12 @@
-# 166. Folders in Browse all files (#491, stage A)
+# 166. Folders, selection and bulk actions in Browse all files (#491, stages A and B)
 
 Asked (#491, point 1): after a long project (a cloning series, a library of
 parts) Browse all files is one flat list. The issue left open whether a
 document has one folder or free tags. Decided: **plain folders, one per
 document.** Tags overlap and need a way to say "all of these", plain folders
-read at a glance, and a document can still be found by search. The rest of
-#491 (range select, bulk actions, ZIP) is later stages; this item is the
-folders only.
+read at a glance, and a document can still be found by search. Stage A (this
+item's first sections) is the folders; stage B, at the end, is selection at
+scale and the actions on a selection.
 
 ## What a folder is
 
@@ -96,3 +96,65 @@ view, so Move puts a made-from family in one folder.
 Not done: drag and drop (the select is the one route, which also works on a
 touch screen), and folders on Recent files and the Unkept list on the start
 screen. Folder-level Keep, Remove and Open all are a later stage of #491.
+
+## Stage B: selection at scale and actions on a selection
+
+Asked (#491, points 3 and 4): a count, range select, invert, "unkept" and
+"old" selections, Download as ZIP and Open in tabs.
+
+**What counts as selected.** Only rows the panel is showing. Stage A cleared
+ticks when the folder in view changed so Remove could not reach hidden
+documents; a search hides documents just as well and did not, so a tick on a
+row the search hid was still removed. The selection set still holds those
+ticks (they come back when the search is cleared), but `chosen`, which every
+button acts on and the count reports, is the ticked rows of `shown`, in the
+order the list displays them. "12 of 87 selected" is therefore of the 87
+shown. This also gives Open in tabs and the ZIP the order the user sees.
+
+**Pure logic** is `src/storage/selection.ts`: `displayOrder` (the ids in list
+order, products of a group where the group is), `idsBetween` (a range, either
+way round, the target alone when the anchor is not in view), `invertWithin`
+(flips what is shown, leaves ticks outside it alone), `unkeptIds`, `staleIds`
+and `capOpen`.
+
+**Shift-click** ticks from the last single row ticked (the anchor, a ref in the
+panel) to the clicked row in display order, to the state of the clicked box,
+so it unticks a range as well. A group's box does not move the anchor, a row's
+does, and changing the folder in view forgets it. The checkbox reads the Shift
+key off the click that changed it; a Shift mouse-down is cancelled so the
+browser does not also select the text between the rows.
+
+**Select unkept** and **Select not updated in 30 days** add to the ticks
+rather than replace them, so they combine. There is **no last-opened
+timestamp** in storage: the summary has `updatedAt` only, and opening a
+document does not write it (nor should it: "Last updated" means the content
+changed, and an unkept document is removed 30 days after it was last
+touched). So the age selection is by last update and says so in its tip and
+in the guide. Tracking opens would be a write on every open and a Dexie
+index; not done, and not needed for the use that matters (clearing out old
+unkept products).
+
+**Download as ZIP.** `storedZip` in `src/app/storedZip.ts`, over the existing
+`writeZip` in `src/io/zip.ts` (fflate, MIT, already what the backup and the
+ZIP reader use), so no new dependency. One GenBank file per document, `.gp`
+for a protein as a download of it is named, the file names made safe and
+unique by `uniqueFileNames` (taken out of the cloning zip's `constructFileNames`,
+which now calls it, so both agree). The text is the stored text (the GenBank
+writer's output when the document was last saved), except a document open in
+a tab, which is written with `writeGenBank` from the tab's present so unsaved
+edits are not missed. Folders are not in the archive (as they are not in any
+download) and entries are flat. It is downloaded with `downloadBlob`, never a
+kept file handle; nothing is uploaded. The round trip is tested with
+`readZip` and `parseGenBank`.
+
+**Open selected in tabs.** `persistence.openStoredMany` calls `openStored` for
+each id in order (so a document already in a tab is just activated) and
+leaves the first in front. Capped at `MAX_OPEN_AT_ONCE` = 10: the cap opens
+the first 10 in display order rather than refusing, because a refusal makes
+the user untick by hand to do what the button says; the button's name
+changes to "Open first 10 in tabs" and a line says how many are left out
+before the click, since once a tab is open the start screen, and with it the
+panel, goes away and could say nothing after.
+
+Not done (stage C): folder-level Keep, Remove and Open all on groups, extra
+sorts and filters.

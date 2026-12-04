@@ -1011,9 +1011,44 @@ neither history is lost.)
 unkept, in one window. Type in the search box to find a document by its name
 or by the name of the file it came from, and sort by **Last updated**, **Name**
 or **Size**. Click a document to open it (the **open** badge marks those that
-already are), or **Rename** it in place. Tick several, or **Select all shown**,
-and use **Remove selected** (with the same Undo) or **Keep selected** (for
-unkept documents). Escape clears the search box, then closes the window.
+already are), or **Rename** it in place. Tick several, and use **Remove
+selected** (with the same Undo), **Keep selected** (for unkept documents),
+**Move to…** (see [Folders](#folders)), **Download as ZIP** or **Open selected
+in tabs** (see [Selecting many documents](#selecting-many-documents)). Escape
+clears the search box, then closes the window.
+
+### Selecting many documents
+
+The line under the search box counts what is ticked, as "12 of 87 selected":
+of the documents the list shows now. Ticks on a document the search hides wait
+for it to come back, and no button acts on them, so what you can see is what
+the buttons act on.
+
+- **Shift-click** a box to tick every document from the last one you ticked
+  (or unticked) to this one, in the order the list shows them, so it follows
+  the sort you chose and runs through the lines of products of one parent.
+  Shift-clicking the box of a document you are unticking unticks the range.
+- **Select all shown** ticks everything the list shows (it becomes **Clear
+  selection**), **Invert selection** ticks what is not ticked and unticks what
+  is, and **Select unkept** and **Select not updated in 30 days** add those
+  documents to the ticks, so the two can be combined with each other and with
+  ticks by hand. A button with nothing to add is dimmed.
+- **Not updated** is not "not opened": storage records when a document was
+  last changed, not when it was last looked at, so a document you open often
+  but do not edit counts as old. Moving a document to a folder does not change
+  that date.
+- **Download as ZIP** writes the ticked documents as one ZIP file, one GenBank
+  file each (`.gp` for a protein), named for the document, with a number added
+  to a name that is already taken. A document open in a tab goes as it is now.
+  The ZIP is made in this browser and downloaded; nothing is uploaded, and
+  [opening it again](#opening-several-files-or-a-zip) brings the documents back.
+  The documents' folders are not in it: a folder is a note about this browser's
+  storage.
+- **Open selected in tabs** opens each ticked document in a tab and brings the
+  first of them to the front. It opens at most 10 at once: with more ticked the
+  button says **Open first 10 in tabs**, a line under the list says how many
+  are left out, and the first 10 are those at the top of the list. Narrow the
+  selection to open others.
 
 ### Folders
 

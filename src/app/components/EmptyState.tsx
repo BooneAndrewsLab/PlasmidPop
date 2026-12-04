@@ -15,7 +15,7 @@ import { openExample, openPastedText } from '../openFile';
 import { editorStore } from '../state/editorStore';
 import { persistence } from '../state/persistence';
 import { useEditorState } from '../state/useEditorStore';
-import { BrowseFilesDialog, type FolderActions } from './BrowseFilesDialog';
+import { BrowseFilesDialog, type FolderActions, type SelectionActions } from './BrowseFilesDialog';
 import { StoragePanel } from './StoragePanel';
 import { StoredList } from './StoredRow';
 import { useMediaQuery } from './useMediaQuery';
@@ -156,6 +156,28 @@ export function EmptyState() {
           `Deleted folder "${name}": ${count.toLocaleString()} ${count === 1 ? 'document is' : 'documents are'} now unfiled.`,
         ),
       );
+    },
+  };
+
+  // Download as ZIP and Open in tabs act on a selection (#491, stage B).
+  const selectionActions: SelectionActions = {
+    onDownloadZip: (docs) => {
+      persistence
+        .downloadStoredZip(docs)
+        .then((fileName) => {
+          if (fileName !== null) editorStore.noteDownload(fileName);
+        })
+        .catch((e: unknown) => {
+          editorStore.fail(`Could not make the ZIP: ${e instanceof Error ? e.message : String(e)}`);
+        });
+    },
+    onOpenMany: (docs) => {
+      persistence
+        .openStoredMany(docs.map((d) => d.id))
+        .then(refresh)
+        .catch((e: unknown) => {
+          editorStore.fail(e instanceof Error ? e.message : String(e));
+        });
     },
   };
 
@@ -361,6 +383,7 @@ export function EmptyState() {
           documents={recent ?? []}
           actions={actions}
           folderActions={folderActions}
+          selectionActions={selectionActions}
           onClose={() => {
             setBrowsing(false);
           }}
