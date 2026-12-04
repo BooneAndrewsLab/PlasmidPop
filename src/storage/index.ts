@@ -1,4 +1,5 @@
 export * from './backup';
+export * from './browseFilters';
 export * from './db';
 export * from './documentRepository';
 export * from './fileSystemAccess';
