@@ -23,6 +23,7 @@ import {
 } from '@/io';
 import {
   type DocumentRepository,
+  type DocumentSummary,
   type StoredLoad,
   REMOVAL_HOLD_MS,
   getRepository,
@@ -49,6 +50,7 @@ import { inexactFeatures, inexactSaveMessage } from '../inexactFeatures';
 import { cachedChecksum, namedStateByChecksum } from '../madeFrom';
 import { recallCloneCheck, restoreStoredCloneCheck, storedCloneCheck } from '../cloneCheck';
 import { downloadBlob, downloadText, fileNameFor, snapGeneFileName } from '../saveFile';
+import { storedZip, storedZipFileName } from '../storedZip';
 import { documentChecksumLater } from './documentChecksum';
 import { type DocumentState, editorStore } from './editorStore';
 import { inputQuiet } from './inputQuiet';
@@ -1103,6 +1105,40 @@ export class PersistenceService {
   async keepStored(ids: readonly string[]): Promise<void> {
     for (const id of ids) editorStore.keepDocument(id);
     await this.repo.keep(ids);
+  }
+
+  /**
+   * Downloads the documents as one ZIP of GenBank files (#491). A document
+   * open in a tab goes as it is now, the others as they were saved; nothing
+   * leaves the browser but the download. Gives the file's name, or null when
+   * none of the documents is stored any more.
+   */
+  async downloadStoredZip(docs: readonly DocumentSummary[]): Promise<string | null> {
+    const saved = await this.repo.texts(docs.map((d) => d.id));
+    const items = docs.flatMap((doc) => {
+      const live = editorStore.documentState(doc.id)?.history.present;
+      const text = live === undefined ? saved.get(doc.id) : writeGenBank(live);
+      return text === undefined ? [] : [{ doc, text }];
+    });
+    if (items.length === 0) {
+      editorStore.fail('Those documents are no longer in local storage.');
+      return null;
+    }
+    const fileName = storedZipFileName();
+    downloadBlob(fileName, new Blob([storedZip(items).slice()], { type: 'application/zip' }));
+    return fileName;
+  }
+
+  /**
+   * Opens each of the documents in a tab, in the order given, and brings
+   * the first to the front (#491). The caller caps how many.
+   */
+  async openStoredMany(ids: readonly string[]): Promise<void> {
+    for (const id of ids) await this.openStored(id);
+    const first = ids[0];
+    if (first !== undefined && editorStore.documentState(first) !== null) {
+      editorStore.activateDocument(first);
+    }
   }
 
   /** Renames a stored document; an open one goes through the store so the change is undoable. */

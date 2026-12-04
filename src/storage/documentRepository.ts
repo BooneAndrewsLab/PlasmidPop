@@ -624,6 +624,14 @@ export class DocumentRepository {
     return (await this.db.histories.where('id').equals(id).count()) > 0;
   }
 
+  /** The GenBank text of each stored document, as saved, by id; an id that is gone has none (#491). */
+  async texts(ids: readonly string[]): Promise<Map<string, string>> {
+    const rows = await this.db.documents.bulkGet([...ids]);
+    const found = new Map<string, string>();
+    for (const row of rows) if (row !== undefined) found.set(row.id, row.text);
+    return found;
+  }
+
   /**
    * Everything stored, newest first, from the summaries table: no text is
    * read (item 111). A document waiting out its Undo (`hideForRemoval`) is

@@ -6,4 +6,5 @@ export * from './folders';
 export * from './historyCodec';
 export * from './historyFormat';
 export * from './scratch';
+export * from './selection';
 export * from './summaries';

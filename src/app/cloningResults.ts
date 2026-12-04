@@ -14,6 +14,7 @@ import { writeGenBank } from '@/io';
 
 import { type CloningBatchRow } from './cloningBatch';
 import { type BatchSortKey } from './batchResults';
+import { uniqueFileNames } from './fileNames';
 
 /**
  * What the Batch page shows of a cloning run (#360, item 141): the runner's
@@ -167,14 +168,10 @@ export function cloningDrafts(lines: readonly CloningLine[], vectorName: string)
 
 /** The file name a construct is written under: the row's name, safe for a path, and not one already used. */
 export function constructFileNames(names: readonly string[]): string[] {
-  const used = new Set<string>();
-  return names.map((name) => {
-    const stem = name.replace(/[^\w.+-]+/g, '_').replace(/^[._]+|[._]+$/g, '') || 'construct';
-    let candidate = stem;
-    for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = `${stem}_${String(n)}`;
-    used.add(candidate.toLowerCase());
-    return `${candidate}.gb`;
-  });
+  return uniqueFileNames(
+    names.map((name) => ({ name, extension: 'gb' })),
+    'construct',
+  );
 }
 
 /** The rows that made a construct. */
