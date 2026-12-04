@@ -8133,14 +8133,14 @@ button {
   color: var(--ink-2);
 }
 
-.browse__folders {
+.browse__tags {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 8px;
 }
 
-.browse__folder-tools {
+.browse__tag-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -8148,7 +8148,7 @@ button {
   margin-bottom: 8px;
 }
 
-.browse__folder-title {
+.browse__tag-title {
   min-width: 0;
   margin-right: auto;
   overflow: hidden;
@@ -8158,17 +8158,17 @@ button {
   white-space: nowrap;
 }
 
-.recent__rename.browse__folder-name,
-.recent__rename.browse__new-folder {
+.recent__rename.browse__tag-name,
+.recent__rename.browse__new-tag {
   margin: 0;
 }
 
-.browse__move {
+.browse__tag-menu {
   max-width: 100%;
 }
 
-/* A folder's name beside a document's, quieter than the open badge. */
-.recent__badge--folder {
+/* A tag's name beside a document's, quieter than the open badge. */
+.recent__badge--tag {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 12em;
@@ -8433,8 +8433,8 @@ button {
 
   .browse__actions > .button--quiet,
   .browse__actions > .button--primary,
-  .browse__actions > .browse__move,
-  .browse__actions > .browse__new-folder {
+  .browse__actions > .browse__tag-menu,
+  .browse__actions > .browse__new-tag {
     flex-basis: 100%;
   }
 }

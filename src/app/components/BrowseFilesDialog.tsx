@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   type BrowseFilters,
   type DocumentSummary,
-  type FolderFilter,
+  type TagFilter,
   type MoleculeFilter,
   type SortKey,
   type TopologyFilter,
@@ -11,35 +11,40 @@ import {
   ALL_FILES,
   NO_FILTERS,
   STALE_DAYS,
-  UNFILED,
   activeFilterCount,
   applyFilters,
   capOpen,
   displayOrder,
   effectiveFamily,
   familiesOf,
-  filterByFolder,
-  folderCounts,
+  effectiveTagFilter,
+  filterByTags,
   groupByParent,
   idsBetween,
   invertWithin,
-  resolveFolderName,
+  hasTag,
+  resolveTagName,
   searchRows,
-  sameFolder,
+  sameTag,
   sortRows,
   staleIds,
+  tagCounts,
+  toggleTagInFilter,
+  toggleUntaggedInFilter,
   unkeptIds,
 } from '@/storage';
 
 import { InlineRename } from './InlineRename';
 import { type RowActions, StoredList } from './StoredRow';
 
-/** What the browse panel does with folders (#491); the page decides how it is stored. */
-export interface FolderActions {
-  /** Puts documents in a folder (a name as typed or chosen), or in none (null, Unfiled). */
-  readonly onMove: (docs: readonly DocumentSummary[], folder: string | null) => void;
-  readonly onRenameFolder: (from: string, to: string) => void;
-  readonly onDeleteFolder: (name: string, count: number) => void;
+/** What the browse panel does with tags (#491); the page decides how they are stored. */
+export interface TagActions {
+  /** Adds a tag (a name as typed or chosen) to documents. */
+  readonly onAddTag: (docs: readonly DocumentSummary[], tag: string) => void;
+  /** Takes a tag off documents. */
+  readonly onRemoveTag: (docs: readonly DocumentSummary[], tag: string) => void;
+  readonly onRenameTag: (from: string, to: string) => void;
+  readonly onDeleteTag: (name: string, count: number) => void;
 }
 
 /** What the panel does with a selection beyond Keep, Remove and Move (#491, stage B). */
@@ -56,16 +61,18 @@ export const MAX_OPEN_AT_ONCE = 10;
 interface Props {
   /** Everything stored, kept and unkept. */
   readonly documents: readonly DocumentSummary[];
-  readonly actions: Omit<RowActions, 'selected' | 'onSelect' | 'openGroups' | 'showFolder'>;
-  readonly folderActions: FolderActions;
+  readonly actions: Omit<
+    RowActions,
+    'selected' | 'onSelect' | 'openGroups' | 'showTags' | 'hideTags'
+  >;
+  readonly tagActions: TagActions;
   readonly selectionActions: SelectionActions;
   readonly onClose: () => void;
 }
 
-/** The Move to… menu's values: a folder is `folder:` and its name, so no name can be mistaken for the others. */
-const MOVE_UNFILED = 'unfiled';
-const MOVE_NEW = 'new';
-const FOLDER_PREFIX = 'folder:';
+/** The Add tag… menu's values: a tag is `tag:` and its name, so no name can be mistaken for New tag…. */
+const TAG_NEW = 'new';
+const TAG_PREFIX = 'tag:';
 
 const SORTS: readonly { readonly key: SortKey; readonly label: string }[] = [
   { key: 'updated', label: 'Last updated' },
@@ -103,18 +110,18 @@ const count = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'documen
 export function BrowseFilesDialog({
   documents,
   actions,
-  folderActions,
+  tagActions,
   selectionActions,
   onClose,
 }: Props) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('updated');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [folder, setFolder] = useState<FolderFilter>(ALL_FILES);
+  const [tagFilter, setTagFilter] = useState<TagFilter>(ALL_FILES);
   const [filters, setFilters] = useState<BrowseFilters>(NO_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [renamingFolder, setRenamingFolder] = useState(false);
-  const [namingFolder, setNamingFolder] = useState(false);
+  const [renamingTag, setRenamingTag] = useState(false);
+  const [namingTag, setNamingTag] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   // The row last ticked by itself: where a Shift-click range starts.
   const anchor = useRef<string | null>(null);
@@ -133,17 +140,16 @@ export function BrowseFilesDialog({
     };
   }, [onClose]);
 
-  const { folders, unfiled } = folderCounts(documents);
-  // A folder that is gone (deleted, or its last document moved out) is not one to look in.
-  const filter: FolderFilter =
-    folder.kind === 'folder' && !folders.some((f) => f.name === folder.name) ? ALL_FILES : folder;
+  const { tags, untagged } = tagCounts(documents);
+  // A tag that is gone (deleted, or taken off its last document) is not one to look for.
+  const filter: TagFilter = effectiveTagFilter(tagFilter, tags);
   // A family whose documents have gone is not one to look at.
   const families = familiesOf(documents);
   const active: BrowseFilters = { ...filters, family: effectiveFamily(filters.family, families) };
   const filterCount = activeFilterCount(active);
   const narrowed = query.trim() !== '' || filter.kind !== 'all' || filterCount > 0;
   const shown = sortRows(
-    searchRows(applyFilters(filterByFolder(documents, filter), active, openedAt), query),
+    searchRows(applyFilters(filterByTags(documents, filter), active, openedAt), query),
     sort,
   );
   const grouped = groupByParent(shown);
@@ -183,23 +189,21 @@ export function BrowseFilesDialog({
   };
 
   // What is ticked belongs to the view it was ticked in.
-  const look = (next: FolderFilter): void => {
-    setFolder(next);
-    setRenamingFolder(false);
+  const look = (next: TagFilter): void => {
+    setTagFilter(next);
+    setRenamingTag(false);
     setSelected(new Set());
     anchor.current = null;
   };
 
-  const folderNames = folders.map((f) => f.name);
-  const move = (to: string | null): void => {
-    folderActions.onMove(chosen, to);
-    setSelected(new Set());
-  };
+  const tagNames = tags.map((t) => t.name);
+  // What the ticked documents carry, for Remove tag…, each with how many of them.
+  const chosenTags = tagCounts(chosen).tags;
 
   const setFilter = (change: Partial<BrowseFilters>): void => {
     setFilters({ ...active, ...change });
   };
-  // Everything that narrows the list goes: search, the filters and the folder in view.
+  // Everything that narrows the list goes: search, the filters and the tags chosen.
   const clearFilters = (): void => {
     setQuery('');
     setFilters(NO_FILTERS);
@@ -213,12 +217,10 @@ export function BrowseFilesDialog({
     onOpenGroup: (docs: readonly DocumentSummary[]): void => {
       selectionActions.onOpenMany(capOpen(docs, MAX_OPEN_AT_ONCE).open);
     },
-    onFolderGroup: (docs: readonly DocumentSummary[], parentName: string): void => {
-      const to = resolveFolderName(folderNames, parentName);
+    onTagGroup: (docs: readonly DocumentSummary[], parentName: string): void => {
+      const to = resolveTagName(tagNames, parentName);
       if (to === null) return;
-      folderActions.onMove(docs, to);
-      const moved = new Set(docs.map((d) => d.id));
-      setSelected(new Set([...selected].filter((id) => !moved.has(id))));
+      tagActions.onAddTag(docs, to);
     },
   };
 
@@ -281,7 +283,7 @@ export function BrowseFilesDialog({
             <button
               type="button"
               className="button button--quiet button--small browse__clear"
-              data-tip="Show every document again: clears the search, the filters and the folder in view"
+              data-tip="Show every document again: clears the search, the filters and the tags chosen"
               onClick={clearFilters}
             >
               Clear filters
@@ -371,8 +373,8 @@ export function BrowseFilesDialog({
             )}
           </div>
         )}
-        {(folders.length > 0 || filter.kind !== 'all') && (
-          <div className="browse__folders" role="group" aria-label="Folders">
+        {(tags.length > 0 || filter.kind !== 'all') && (
+          <div className="browse__tags" role="group" aria-label="Tags">
             <button
               type="button"
               className="button button--small button--toggle features__chip"
@@ -387,74 +389,77 @@ export function BrowseFilesDialog({
             <button
               type="button"
               className="button button--small button--toggle features__chip"
-              aria-pressed={filter.kind === 'unfiled'}
+              aria-pressed={filter.kind === 'untagged'}
               onClick={() => {
-                look(UNFILED);
+                look(toggleUntaggedInFilter(filter));
               }}
             >
-              <span className="features__chip-type">Unfiled</span>
-              <span className="features__chip-count">{unfiled.toLocaleString()}</span>
+              <span className="features__chip-type">Untagged</span>
+              <span className="features__chip-count">{untagged.toLocaleString()}</span>
             </button>
-            {folders.map((f) => (
+            {tags.map((t) => (
               <button
-                key={f.name}
+                key={t.name}
                 type="button"
                 className="button button--small button--toggle features__chip"
-                aria-pressed={filter.kind === 'folder' && filter.name === f.name}
+                aria-pressed={filter.kind === 'tags' && hasTag(filter.names, t.name)}
+                data-tip="Show the documents with this tag; choose several to show those with all of them"
                 onClick={() => {
-                  look({ kind: 'folder', name: f.name });
+                  look(toggleTagInFilter(filter, t.name));
                 }}
               >
-                <span className="features__chip-type">{f.name}</span>
-                <span className="features__chip-count">{f.count.toLocaleString()}</span>
+                <span className="features__chip-type">{t.name}</span>
+                <span className="features__chip-count">{t.count.toLocaleString()}</span>
               </button>
             ))}
           </div>
         )}
-        {filter.kind === 'folder' && (
-          <div className="browse__folder-tools">
-            {renamingFolder ? (
+        {filter.kind === 'tags' && filter.names.length === 1 && filter.names[0] !== undefined && (
+          <div className="browse__tag-tools">
+            {renamingTag ? (
               <InlineRename
-                value={filter.name}
-                label="Folder name"
-                className="recent__rename browse__folder-name"
+                value={filter.names[0]}
+                label="Tag name"
+                className="recent__rename browse__tag-name"
                 onCommit={(to) => {
-                  folderActions.onRenameFolder(filter.name, to);
-                  // The folder keeps its place in view under its new name, or the one it joined.
-                  const others = folderNames.filter((n) => !sameFolder(n, filter.name));
-                  const name = resolveFolderName(others, to);
-                  if (name !== null) setFolder({ kind: 'folder', name });
+                  const from = filter.names[0] ?? '';
+                  tagActions.onRenameTag(from, to);
+                  // The tag stays chosen under its new name, or the one it joined.
+                  const others = tagNames.filter((n) => !sameTag(n, from));
+                  const name = resolveTagName(others, to);
+                  if (name !== null) setTagFilter({ kind: 'tags', names: [name] });
                 }}
                 onDone={() => {
-                  setRenamingFolder(false);
+                  setRenamingTag(false);
                 }}
               />
             ) : (
               <>
-                <span className="browse__folder-title">Folder {filter.name}</span>
+                <span className="browse__tag-title">Tag {filter.names[0]}</span>
                 <button
                   type="button"
                   className="button button--quiet button--small"
-                  data-tip="Give this folder a different name"
+                  data-tip="Give this tag a different name on every document that has it; a name that is already a tag joins it"
                   onClick={() => {
-                    setRenamingFolder(true);
+                    setRenamingTag(true);
                   }}
                 >
-                  Rename folder
+                  Rename tag
                 </button>
                 <button
                   type="button"
                   className="button button--quiet button--small"
-                  data-tip="Delete the folder: its documents stay, unfiled"
+                  data-tip="Delete the tag from every document that has it; no document is removed"
                   onClick={() => {
-                    folderActions.onDeleteFolder(
-                      filter.name,
-                      folders.find((f) => f.name === filter.name)?.count ?? 0,
+                    const name = filter.names[0] ?? '';
+                    tagActions.onDeleteTag(
+                      name,
+                      tags.find((t) => sameTag(t.name, name))?.count ?? 0,
                     );
                     look(ALL_FILES);
                   }}
                 >
-                  Delete folder
+                  Delete tag
                 </button>
               </>
             )}
@@ -526,7 +531,8 @@ export function BrowseFilesDialog({
                 selected,
                 onSelect: select,
                 openGroups: query.trim() !== '',
-                showFolder: filter.kind !== 'folder',
+                showTags: true,
+                hideTags: filter.kind === 'tags' ? filter.names : [],
                 ...groupActions,
               }}
             />
@@ -555,45 +561,65 @@ export function BrowseFilesDialog({
           >
             Keep selected
           </button>
-          {namingFolder ? (
+          {namingTag ? (
             <InlineRename
               value=""
-              label="New folder name"
-              placeholder="Folder name"
-              className="recent__rename browse__new-folder"
+              label="New tag name"
+              placeholder="Tag name"
+              className="recent__rename browse__new-tag"
               onCommit={(name) => {
-                const to = resolveFolderName(folderNames, name);
-                if (to !== null) move(to);
+                const to = resolveTagName(tagNames, name);
+                if (to !== null) tagActions.onAddTag(chosen, to);
               }}
               onDone={() => {
-                setNamingFolder(false);
+                setNamingTag(false);
               }}
             />
           ) : (
             <select
-              className="panel__select browse__move"
-              aria-label="Move to…"
+              className="panel__select browse__tag-menu"
+              aria-label="Add tag…"
               disabled={chosen.length === 0}
               value=""
               onChange={(e) => {
                 const v = e.target.value;
-                if (v === MOVE_NEW) setNamingFolder(true);
-                else if (v === MOVE_UNFILED) move(null);
-                else if (v.startsWith(FOLDER_PREFIX)) move(v.slice(FOLDER_PREFIX.length));
+                if (v === TAG_NEW) setNamingTag(true);
+                else if (v.startsWith(TAG_PREFIX)) {
+                  tagActions.onAddTag(chosen, v.slice(TAG_PREFIX.length));
+                }
               }}
             >
               <option value="" disabled>
-                Move to…
+                Add tag…
               </option>
-              <option value={MOVE_UNFILED}>Unfiled</option>
-              {folderNames.map((name) => (
-                <option key={name} value={`${FOLDER_PREFIX}${name}`}>
+              {tagNames.map((name) => (
+                <option key={name} value={`${TAG_PREFIX}${name}`}>
                   {name}
                 </option>
               ))}
-              <option value={MOVE_NEW}>New folder…</option>
+              <option value={TAG_NEW}>New tag…</option>
             </select>
           )}
+          <select
+            className="panel__select browse__tag-menu"
+            aria-label="Remove tag…"
+            disabled={chosenTags.length === 0}
+            value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v.startsWith(TAG_PREFIX))
+                tagActions.onRemoveTag(chosen, v.slice(TAG_PREFIX.length));
+            }}
+          >
+            <option value="" disabled>
+              Remove tag…
+            </option>
+            {chosenTags.map((t) => (
+              <option key={t.name} value={`${TAG_PREFIX}${t.name}`}>
+                {t.name} ({t.count.toLocaleString()})
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="button"

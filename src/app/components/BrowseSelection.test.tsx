@@ -190,8 +190,8 @@ describe('Browse all files: selection that scales (#491, stage B)', () => {
     expect(remove).toHaveBeenCalledWith(['b'], 'Removed "b".');
   });
 
-  it('clears the ticks and the range start when the folder in view changes', async () => {
-    const rows = [row('a', { folder: 'F' }), row('b', { folder: 'F' }), row('c'), row('d')];
+  it('clears the ticks and the range start when the tags in view change', async () => {
+    const rows = [row('a', { tags: ['F'] }), row('b', { tags: ['F'] }), row('c'), row('d')];
     const dialog = await browse(rows);
     tick(dialog, 'c');
     fireEvent.click(within(dialog).getByRole('button', { name: /^F\d/ }));

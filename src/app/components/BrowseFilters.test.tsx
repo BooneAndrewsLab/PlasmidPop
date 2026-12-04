@@ -153,10 +153,10 @@ describe('Browse all files: filters (#491, stage C)', () => {
     expect(listed(dialog)).toEqual(['plasmid', 'plasmid2']);
   });
 
-  it('combines with the folder chips, counts staying for the whole library', async () => {
+  it('combines with the tag chips, counts staying for the whole library', async () => {
     const dialog = await browse([
-      row('a', { folder: 'Vectors' }),
-      row('b', { folder: 'Vectors', topology: 'linear' }),
+      row('a', { tags: ['Vectors'] }),
+      row('b', { tags: ['Vectors'], topology: 'linear' }),
       row('c'),
     ]);
     press(dialog, 'Vectors2');
@@ -166,10 +166,10 @@ describe('Browse all files: filters (#491, stage C)', () => {
     expect(within(dialog).getByRole('button', { name: 'Vectors2' })).toBeInTheDocument();
   });
 
-  it('clears the search, the filters and the folder with Clear filters', async () => {
+  it('clears the search, the filters and the tags with Clear filters', async () => {
     const dialog = await browse([
-      row('a', { folder: 'Vectors' }),
-      row('b', { folder: 'Vectors', topology: 'linear' }),
+      row('a', { tags: ['Vectors'] }),
+      row('b', { tags: ['Vectors'], topology: 'linear' }),
       row('c', { topology: 'linear' }),
     ]);
     press(dialog, 'Vectors2');
@@ -266,28 +266,24 @@ describe('Browse all files: actions on a made-from group (#491, stage C)', () =>
     expect(open).toHaveBeenCalledWith(many.slice(0, MAX_OPEN_AT_ONCE).map((d) => d.id));
   });
 
-  it('puts the products in a folder named for the parent in one click, with the Undo of a move', async () => {
-    const moveStored = vi.spyOn(persistence, 'moveStored').mockResolvedValue(1);
+  it('tags the products with the parent name in one click, with the Undo of a tag', async () => {
+    const tagStored = vi.spyOn(persistence, 'tagStored').mockResolvedValue(1);
     const dialog = await browse([made('p1', 'pUC19'), made('p2', 'pUC19'), row('other')]);
-    fireEvent.click(
-      within(group(dialog, 'pUC19')).getByRole('button', { name: 'Put in a folder' }),
-    );
+    fireEvent.click(within(group(dialog, 'pUC19')).getByRole('button', { name: 'Tag family' }));
     await settle();
-    expect(moveStored).toHaveBeenCalledWith(['p1', 'p2'], 'pUC19', 'Moved 2 documents to "pUC19".');
+    expect(tagStored).toHaveBeenCalledWith(['p1', 'p2'], 'pUC19', 'Tagged 2 documents "pUC19".');
   });
 
-  it('joins a folder already named like the parent, whatever the case', async () => {
-    const moveStored = vi.spyOn(persistence, 'moveStored').mockResolvedValue(1);
+  it('joins a tag already named like the parent, whatever the case', async () => {
+    const tagStored = vi.spyOn(persistence, 'tagStored').mockResolvedValue(1);
     const dialog = await browse([
       made('p1', 'puc19'),
       made('p2', 'puc19'),
-      row('other', { folder: 'PUC19' }),
+      row('other', { tags: ['PUC19'] }),
     ]);
-    fireEvent.click(
-      within(group(dialog, 'puc19')).getByRole('button', { name: 'Put in a folder' }),
-    );
+    fireEvent.click(within(group(dialog, 'puc19')).getByRole('button', { name: 'Tag family' }));
     await settle();
-    expect(moveStored).toHaveBeenCalledWith(['p1', 'p2'], 'PUC19', 'Moved 2 documents to "PUC19".');
+    expect(tagStored).toHaveBeenCalledWith(['p1', 'p2'], 'PUC19', 'Tagged 2 documents "PUC19".');
   });
 
   it('acts only on the products a search leaves in the group', async () => {
@@ -307,14 +303,14 @@ describe('Browse all files: actions on a made-from group (#491, stage C)', () =>
     expect(remove).toHaveBeenCalledWith(['p1', 'p2'], 'Removed 2 documents.');
   });
 
-  it('drops the moved products from the selection', async () => {
-    vi.spyOn(persistence, 'moveStored').mockResolvedValue(1);
+  it('keeps the selection when a group is tagged: tagging moves nothing', async () => {
+    vi.spyOn(persistence, 'tagStored').mockResolvedValue(1);
     const dialog = await browse([made('p1', 'A'), made('p2', 'A'), row('other')]);
     fireEvent.click(within(dialog).getByLabelText('Select other'));
     fireEvent.click(within(dialog).getByLabelText('Select the 2 products of A'));
     expect(within(dialog).getByRole('status')).toHaveTextContent('3 of 3 selected');
-    fireEvent.click(within(group(dialog, 'A')).getByRole('button', { name: 'Put in a folder' }));
+    fireEvent.click(within(group(dialog, 'A')).getByRole('button', { name: 'Tag family' }));
     await settle();
-    expect(within(dialog).getByRole('status')).toHaveTextContent('1 of 3 selected');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('3 of 3 selected');
   });
 });

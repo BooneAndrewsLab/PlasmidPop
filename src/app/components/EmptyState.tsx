@@ -15,7 +15,7 @@ import { openExample, openPastedText } from '../openFile';
 import { editorStore } from '../state/editorStore';
 import { persistence } from '../state/persistence';
 import { useEditorState } from '../state/useEditorStore';
-import { BrowseFilesDialog, type FolderActions, type SelectionActions } from './BrowseFilesDialog';
+import { BrowseFilesDialog, type TagActions, type SelectionActions } from './BrowseFilesDialog';
 import { StoragePanel } from './StoragePanel';
 import { StoredList } from './StoredRow';
 import { useMediaQuery } from './useMediaQuery';
@@ -129,31 +129,44 @@ export function EmptyState() {
     );
   };
 
-  // Move and the folder changes hold an Undo beside Remove's (#491).
-  const folderActions: FolderActions = {
-    onMove: (docs, folder) => {
+  // The tag changes hold an Undo beside Remove's (#491).
+  const tagActions: TagActions = {
+    onAddTag: (docs, tag) => {
       const only = docs[0];
-      const to = folder === null ? 'Unfiled' : `"${folder}"`;
       const message =
         docs.length === 1 && only !== undefined
-          ? `Moved "${only.name}" to ${to}.`
-          : `Moved ${docs.length.toLocaleString()} documents to ${to}.`;
+          ? `Tagged "${only.name}" "${tag}".`
+          : `Tagged ${docs.length.toLocaleString()} documents "${tag}".`;
       report(
-        persistence.moveStored(
+        persistence.tagStored(
           docs.map((d) => d.id),
-          folder,
+          tag,
           message,
         ),
       );
     },
-    onRenameFolder: (from, to) => {
-      report(persistence.renameFolder(from, to));
-    },
-    onDeleteFolder: (name, count) => {
+    onRemoveTag: (docs, tag) => {
+      const only = docs[0];
+      const message =
+        docs.length === 1 && only !== undefined
+          ? `Took "${tag}" off "${only.name}".`
+          : `Took "${tag}" off ${docs.length.toLocaleString()} documents.`;
       report(
-        persistence.deleteFolder(
+        persistence.untagStored(
+          docs.map((d) => d.id),
+          tag,
+          message,
+        ),
+      );
+    },
+    onRenameTag: (from, to) => {
+      report(persistence.renameTag(from, to));
+    },
+    onDeleteTag: (name, count) => {
+      report(
+        persistence.deleteTag(
           name,
-          `Deleted folder "${name}": ${count.toLocaleString()} ${count === 1 ? 'document is' : 'documents are'} now unfiled.`,
+          `Deleted tag "${name}": ${count.toLocaleString()} ${count === 1 ? 'document no longer has' : 'documents no longer have'} it.`,
         ),
       );
     },
@@ -382,7 +395,7 @@ export function EmptyState() {
         <BrowseFilesDialog
           documents={recent ?? []}
           actions={actions}
-          folderActions={folderActions}
+          tagActions={tagActions}
           selectionActions={selectionActions}
           onClose={() => {
             setBrowsing(false);

@@ -1,5 +1,5 @@
 import { formatLength } from '@/core';
-import { type DocumentSummary, type ListEntry } from '@/storage';
+import { type DocumentSummary, type ListEntry, sameTag } from '@/storage';
 
 import { formatWhen } from '../formatWhen';
 import { InlineRename } from './InlineRename';
@@ -20,8 +20,10 @@ export interface RowActions {
   readonly onSelect?: (ids: readonly string[], on: boolean, range?: boolean) => void;
   /** Groups start open (a search is looking inside them). */
   readonly openGroups?: boolean;
-  /** Shows the folder a document is in (#491), when it is in one. */
-  readonly showFolder?: boolean;
+  /** Shows the tags a document carries (#491) as badges, but not the ones named in `hideTags`. */
+  readonly showTags?: boolean;
+  /** Tags the panel is already narrowed to: every row has them, so a badge would say nothing. */
+  readonly hideTags?: readonly string[];
   /**
    * Group actions of the browse panel (#491, stage C). Open all hands over the
    * group's rows as they are listed; `openLimit` is how many of them it will
@@ -29,8 +31,8 @@ export interface RowActions {
    */
   readonly onOpenGroup?: (docs: readonly DocumentSummary[]) => void;
   readonly openLimit?: number;
-  /** Puts a made-from group in one folder named for its parent, in a click. */
-  readonly onFolderGroup?: (docs: readonly DocumentSummary[], parentName: string) => void;
+  /** Tags a made-from group with a tag named for its parent, in a click. */
+  readonly onTagGroup?: (docs: readonly DocumentSummary[], parentName: string) => void;
 }
 
 function Row({ doc, actions }: { doc: DocumentSummary; actions: RowActions }) {
@@ -79,11 +81,14 @@ function Row({ doc, actions }: { doc: DocumentSummary; actions: RowActions }) {
                 open
               </span>
             )}
-            {actions.showFolder === true && doc.folder !== undefined && (
-              <span className="recent__badge recent__badge--folder" data-tip="Folder">
-                {doc.folder}
-              </span>
-            )}
+            {actions.showTags === true &&
+              (doc.tags ?? [])
+                .filter((t) => !(actions.hideTags ?? []).some((h) => sameTag(h, t)))
+                .map((t) => (
+                  <span key={t} className="recent__badge recent__badge--tag" data-tip="Tag">
+                    {t}
+                  </span>
+                ))}
           </span>
           <span className="recent__meta">
             {formatLength(doc.length, doc.alphabet)},{' '}
@@ -201,16 +206,16 @@ export function StoredList({
                       : 'Open all'}
                   </button>
                 )}
-                {actions.onFolderGroup !== undefined && (
+                {actions.onTagGroup !== undefined && (
                   <button
                     type="button"
                     className="button button--quiet button--small"
-                    data-tip={`Move these products to a folder named ${e.parentName} (made if it is not there)`}
+                    data-tip={`Tag these products "${e.parentName}" (the tag is made if it is not there)`}
                     onClick={() => {
-                      actions.onFolderGroup?.(e.rows, e.parentName);
+                      actions.onTagGroup?.(e.rows, e.parentName);
                     }}
                   >
-                    Put in a folder
+                    Tag family
                   </button>
                 )}
                 <button
