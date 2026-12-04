@@ -1015,7 +1015,7 @@ or **Size**. **Filters** narrows the list further (see
 [Filtering the list](#filtering-the-list)). Click a document to open it (the **open** badge marks those that
 already are), or **Rename** it in place. Tick several, and use **Remove
 selected** (with the same Undo), **Keep selected** (for unkept documents),
-**Move to…** (see [Folders](#folders)), **Download as ZIP** or **Open selected
+**Add tag…** and **Remove tag…** (see [Tags](#tags)), **Download as ZIP** or **Open selected
 in tabs** (see [Selecting many documents](#selecting-many-documents)). Escape
 clears the search box, then closes the window.
 
@@ -1032,10 +1032,10 @@ clears the search box, then closes the window.
 - **Made from**: the documents made from one parent, kept and unkept, with how
   many each parent has. It appears once two documents share a parent.
 
-They combine with each other, with the search, with the folder you are
-looking at and with the sort; the folder buttons keep counting every document.
+They combine with each other, with the search, with the tags you are
+looking at and with the sort; the tag buttons keep counting every document.
 **Clear filters**, beside **Filters** while anything narrows the list, clears
-the search, the filters and the folder in view. As with the search, ticks
+the search, the filters and the tags chosen. As with the search, ticks
 wait on documents a filter hides and no button acts on them.
 
 ### Selecting many documents
@@ -1056,14 +1056,14 @@ the buttons act on.
   ticks by hand. A button with nothing to add is dimmed.
 - **Not updated** is not "not opened": storage records when a document was
   last changed, not when it was last looked at, so a document you open often
-  but do not edit counts as old. Moving a document to a folder does not change
+  but do not edit counts as old. Tagging a document does not change
   that date.
 - **Download as ZIP** writes the ticked documents as one ZIP file, one GenBank
   file each (`.gp` for a protein), named for the document, with a number added
   to a name that is already taken. A document open in a tab goes as it is now.
   The ZIP is made in this browser and downloaded; nothing is uploaded, and
   [opening it again](#opening-several-files-or-a-zip) brings the documents back.
-  The documents' folders are not in it: a folder is a note about this browser's
+  The documents' tags are not in it: a tag is a note about this browser's
   storage.
 - **Open selected in tabs** opens each ticked document in a tab and brings the
   first of them to the front. It opens at most 10 at once: with more ticked the
@@ -1071,38 +1071,46 @@ the buttons act on.
   are left out, and the first 10 are those at the top of the list. Narrow the
   selection to open others.
 
-### Folders
+### Tags
 
-After a long project the list is still one list. Put documents in **folders**
-to keep a cloning series, a library of parts or a lab member's constructs
-together. A document is in one folder, or in none (**Unfiled**).
+After a long project the list is still one list. Give documents **tags** to
+keep a cloning series, a library of parts or a lab member's constructs
+together. A document can carry several: one that is a part and belongs to
+project X can be tagged both. It has at most 20, and they are listed by name.
 
-- Tick the documents, then choose a folder under **Move to…** (or **Unfiled**
-  to take them out of theirs). **New folder…** asks for a name and puts the
-  ticked documents in it; a name that differs from an existing folder's only
-  in capitals joins that folder. Ticking the line "3 products of AF025746"
-  ticks all three, so a made-from family goes into one folder in two clicks.
-  The line's **Put in a folder** does it in one click, in a folder named for
-  the parent (or the one already so named). A message with **Undo** follows,
-  as for Remove: Undo gives each document the folder it had, and it lasts the
-  same ten seconds.
-- Once any folder exists, a row of buttons above the list shows **All**,
-  **Unfiled** and each folder with the number of documents in it; click one
-  to look only at those. Search works within the folder you are looking at.
-  In **All** and **Unfiled**, each document in a folder carries its folder's
-  name. Changing the folder you look at clears the ticks, as does a move, so
-  **Remove selected** never acts on documents you cannot see.
-- With a folder open, **Rename folder** gives it another name (a name that
-  another folder has joins the two) and **Delete folder** deletes it:
-  its documents are not deleted, they become Unfiled, and Undo puts them
-  back. A folder exists while it holds a document, so one emptied by moving
-  its last document out is gone.
-- Moving a document does not count as changing it: **Last updated** stays as
+- Tick the documents, then choose a tag under **Add tag…**. **New tag…** asks
+  for a name and puts that tag on the ticked documents; a name that differs
+  from an existing tag's only in capitals is that tag. **Remove tag…** lists
+  the tags on the ticked documents, with how many of them carry each, and
+  takes the one you choose off all of them. Ticking the line "3 products of
+  AF025746" ticks all three. The line's **Tag family** tags them in one click,
+  with a tag named for the parent (or the tag already so named). A message with
+  **Undo** follows each of these, as for Remove: Undo gives each document the
+  tags it had, and it lasts the same ten seconds. The ticks stay, so you can
+  add a second tag to the same documents. A document that already has 20 tags
+  is left out, and the message says so.
+- Once any tag exists, a row of buttons above the list shows **All**,
+  **Untagged** and each tag with the number of documents that carry it. Click a
+  tag to look at the documents that have it; click more tags and you see the
+  documents that have **all** of them (a part of project X, not every part and
+  not every project X document). Click a chosen tag again to let it go;
+  **All** lets go of every tag, and **Untagged** shows the documents with none.
+  Search works within what you are looking at. Each document shows its tags
+  as small labels, except the ones you are already looking for. Changing the
+  tags you look at clears the ticks, so **Remove selected** never acts on
+  documents you cannot see.
+- With exactly one tag chosen, **Rename tag** gives it another name on every
+  document that has it (a name that is already a tag joins the two) and
+  **Delete tag** takes it off every document: no document is deleted, and Undo
+  puts the tag back. A tag exists while a document carries it, so one taken
+  off its last document is gone.
+- Tagging a document does not count as changing it: **Last updated** stays as
   it was, and an [unkept](#unkept-documents) document stays unkept.
-- A folder is a note about this browser's storage, like a name in History. It
-  is not written into a file you download or a link you share, and a document
-  opened from a file starts Unfiled. A [backup](#backing-up-and-restoring-everything)
-  carries it. Nothing is uploaded.
+- A tag is a note about this browser's storage, like a name in History. It is
+  not written into a file you download or a link you share, and a document
+  opened from a file starts with none. A
+  [backup](#backing-up-and-restoring-everything) carries them. Nothing is
+  uploaded.
 
 ### Unkept documents
 
@@ -1127,7 +1135,7 @@ and are not affected.
   template, say) are one line, "3 products of AF025746", that opens to them,
   with **Keep all** and **Remove all** for the group; the same grouping shows
   in Browse all files, where the line also has **Open all** (at most 10 at a
-  time: a larger group says **Open first 10 of 14**) and **Put in a folder**.
+  time: a larger group says **Open first 10 of 14**) and **Tag family**.
   They act on the products the search and filters leave in the group. A
   document made from nothing recorded stands alone.
 - An unkept document is removed from this browser **30 days after it was
@@ -1194,10 +1202,10 @@ computer. It merges and never deletes:
   many. So restoring an old backup never takes back later edits.
 - A document that is open in a tab is left alone; close its tab and restore
   again to bring the backup's copy.
-- The [folder](#folders) a document is in is in the backup, and comes back
-  with a document that is added or replaced. A document whose copy here is the
-  same or newer, so is not replaced, stays in the folder it has here. A backup made before folders existed
-  restores every document Unfiled.
+- The [tags](#tags) of a document are in the backup, and come back with a
+  document that is added or replaced. A document whose copy here is the same
+  or newer, so is not replaced, keeps the tags it has here. A backup made
+  before tags existed restores every document untagged.
 - Whether a document is [unkept](#unkept-documents) is in the backup. A
   backup made before that existed restores everything as kept, and an unkept
   document restored from an old backup is removed on the usual schedule,
