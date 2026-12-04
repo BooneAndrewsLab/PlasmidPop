@@ -5019,6 +5019,51 @@ button {
   }
 }
 
+/* #489, after the icons: what they did not free is taken from the rest of the
+   row, so the ? keeps to the first row down to about 800 px (measured in
+   Chrome: the first fix left it wrapping at 1000 px). Before the short
+   windows' rule below, which keeps its own say where the two meet. */
+@media (min-width: 601px) and (max-width: 1100px) {
+  /* The logo is its mark alone (the SVG is cut at the mark, its aria-label
+     stays), the name and size stand one over the other as on a phone and
+     give way with an ellipsis, and the gaps and padding are narrower. */
+  .toolbar {
+    gap: 6px 12px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .toolbar__brand .logo {
+    width: 27px;
+  }
+
+  .toolbar__doc {
+    flex: 0 1 auto;
+    /* The row wraps by the width the name asks for, so a long one is capped
+       here rather than left to shrink after the wrap. */
+    max-width: 160px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  /* The name's own negative margins make its box 12px wider than its slot. */
+  .toolbar__name {
+    max-width: calc(100% + 12px);
+  }
+
+  .toolbar__meta {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+
+  .toolbar__actions {
+    gap: 6px 10px;
+  }
+}
+
 /* A short window that is not a phone: a phone on its side (about 800 x 400)
    or a laptop window dragged short (#296; SHORT_WINDOW_QUERY in layout.ts,
    with a floor so the phone's own rules above are left alone). The toggles

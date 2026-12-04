@@ -46,7 +46,10 @@ below, so it is never squeezed to a sliver.
   under the name, so it keeps to one row and leaves the height to the views.
 - On a window up to 1100 px wide the **File**, **Format** and **Edits**
   buttons and the three toggles show a small drawing instead of their
-  words, so the `?` stays on the first row. Hover a button to see its name.
+  words, and the logo is its mark without the lettering, with the name and
+  the size stacked and cut short with an ellipsis when long, so the `?`
+  stays on the first row down to about 800 px. Hover a button to see its
+  name; hover the document name to see it in full.
 - **Format ▸ Reset the layout** puts the map, the sequence and the sidebar
   back to the sizes they started at, and opens the sidebar if it is closed.
 

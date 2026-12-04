@@ -75,6 +75,22 @@ layout, with no new setting.
    hides the words. No layout JS: the words stay as each button's
    `aria-label` (and tooltip), so nothing is unlabelled. The View
    switcher keeps its words. jsdom does not apply CSS, so the test checks
-   only that each button has a name and both parts; the 1100 px limit was
-   not measured in a browser (the renderer froze in that session), so
-   adjust it if the `?` still wraps.
+   only that each button has a name and both parts.
+
+   **The icons were not enough (#489 reopened).** Measured in Chrome at
+   1000 px the `?` still wrapped (the row needed about 53 px more; at 1100
+   it fitted with about 47 px to spare). A second block in the same
+   601 to 1100 px query, placed before the short-window rule so that rule
+   keeps its say at 800 x 400, takes the rest from the row: the logo shows
+   its mark alone (`.logo` is 27 px wide with `preserveAspectRatio="xMinYMid
+slice"`, so the SVG is cut at the mark and keeps its `aria-label`), the
+   name and size stack as on a phone, the document block is capped at 160 px
+   (the row wraps by the width the name asks for, so the cap has to be on
+   the block, with the ellipsis inside it; the full name is in the name
+   button's tooltip), and the toolbar gap, side padding and the actions'
+   gap are 12, 10 and 10 px. Measured in headless Chrome with the example
+   document SYNPBR322: one row at 1100, 1000, 900 and 800 px, with about
+   300, 200, 100 and 0 px of free space between the name and the buttons;
+   at 780 px the `?` wraps alone again. A 40-character name keeps one row
+   down to about 900 px (free space there 23 px). The toolbar is about 8 px
+   taller (57 px) because the size now sits under the name.

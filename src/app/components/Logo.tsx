@@ -30,6 +30,7 @@ export function Logo({ height = 26 }: Props) {
       className="logo"
       role="img"
       aria-label="PlasmidPop"
+      preserveAspectRatio="xMinYMid slice"
       viewBox={`0 ${VIEW_TOP} ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
       height={height}
       width={(height * VIEW_WIDTH) / VIEW_HEIGHT}

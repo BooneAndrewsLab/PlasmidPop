@@ -41,8 +41,13 @@ describe('the toolbar says what the edit marks cannot (#31)', () => {
   it('marks nothing on a document as it was opened', () => {
     const { container } = render(<Bar />);
     expect(nameButton().className).not.toContain('toolbar__name--changed');
-    expect(nameButton().getAttribute('data-tip')).not.toContain('Renamed');
+    expect(nameButton().getAttribute('data-tip')).not.toContain('Renamed from');
     expect(shape(container)).toBeNull();
+  });
+
+  it('names the logo for assistive tech, as its lettering is cut off on a narrow window', () => {
+    render(<Bar />);
+    expect(screen.getByRole('img', { name: 'PlasmidPop' })).toBeTruthy();
   });
 
   it('marks a rename on the name, saying what it was', () => {
@@ -53,6 +58,8 @@ describe('the toolbar says what the edit marks cannot (#31)', () => {
     expect(nameButton().className).toContain('toolbar__name--changed');
     expect(nameButton().getAttribute('data-tip')).toMatch(/^Renamed from “pTest”\n/);
     expect(nameButton().getAttribute('data-tip')).toContain('Click to rename');
+    // The name is cut with an ellipsis on a narrow window; the tip has it whole.
+    expect(nameButton().getAttribute('data-tip')).toContain('“pRenamed”');
     expect(shape(container)).toBeNull();
     expect(screen.getByRole('button', { name: /Edits/ }).getAttribute('data-tip')).toContain(
       'Since opened: renamed',
@@ -103,7 +110,7 @@ describe('the toolbar says what the edit marks cannot (#31)', () => {
       editorStore.setEditsBaseline('off');
     });
     expect(nameButton().className).not.toContain('toolbar__name--changed');
-    expect(nameButton().getAttribute('data-tip')).not.toContain('Renamed');
+    expect(nameButton().getAttribute('data-tip')).not.toContain('Renamed from');
     expect(shape(container)).toBeNull();
   });
 

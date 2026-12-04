@@ -157,7 +157,7 @@ export function Toolbar({ doc }: Props) {
             <button
               type="button"
               className={`toolbar__name${renamedNote === null ? '' : ' toolbar__name--changed'}`}
-              data-tip={`${renamedNote === null ? '' : `${renamedNote}\n`}${doc.metadata.description === '' ? '' : `${doc.metadata.description}\n`}Click to rename`}
+              data-tip={`${renamedNote === null ? '' : `${renamedNote}\n`}${doc.metadata.description === '' ? '' : `${doc.metadata.description}\n`}Click to rename “${doc.name}”`}
               onClick={() => {
                 setRenaming(true);
               }}
