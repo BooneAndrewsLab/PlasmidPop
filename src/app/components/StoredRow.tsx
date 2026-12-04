@@ -175,59 +175,64 @@ export function StoredList({
                 <span className="recent__title-text">
                   {e.rows.length.toString()} products of {e.parentName}
                 </span>
-              </summary>
-              <div className="recent__group-actions">
-                {actions.onKeep !== undefined && (
-                  <button
-                    type="button"
-                    className="button button--quiet button--small"
-                    onClick={() => {
-                      actions.onKeep?.(ids);
-                    }}
-                  >
-                    Keep all
-                  </button>
-                )}
-                {actions.onOpenGroup !== undefined && (
-                  <button
-                    type="button"
-                    className="button button--quiet button--small"
-                    data-tip={
-                      capped
-                        ? `Opens the first ${limit.toString()} of the ${e.rows.length.toString()} products, in the order shown`
-                        : 'Open every product, each in a tab'
-                    }
-                    onClick={() => {
-                      actions.onOpenGroup?.(e.rows);
-                    }}
-                  >
-                    {capped
-                      ? `Open first ${limit.toString()} of ${e.rows.length.toString()}`
-                      : 'Open all'}
-                  </button>
-                )}
-                {actions.onTagGroup !== undefined && (
-                  <button
-                    type="button"
-                    className="button button--quiet button--small"
-                    data-tip={`Tag these products "${e.parentName}" (the tag is made if it is not there)`}
-                    onClick={() => {
-                      actions.onTagGroup?.(e.rows, e.parentName);
-                    }}
-                  >
-                    Tag family
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="button button--quiet button--small"
-                  onClick={() => {
-                    actions.onRemove(e.rows);
+                <span
+                  className="recent__group-actions"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
                   }}
                 >
-                  Remove all
-                </button>
-              </div>
+                  {actions.onKeep !== undefined && (
+                    <button
+                      type="button"
+                      className="button button--quiet button--small"
+                      onClick={() => {
+                        actions.onKeep?.(ids);
+                      }}
+                    >
+                      Keep all
+                    </button>
+                  )}
+                  {actions.onOpenGroup !== undefined && (
+                    <button
+                      type="button"
+                      className="button button--quiet button--small"
+                      data-tip={
+                        capped
+                          ? `Opens the first ${limit.toString()} of the ${e.rows.length.toString()} products, in the order shown`
+                          : 'Open every product, each in a tab'
+                      }
+                      onClick={() => {
+                        actions.onOpenGroup?.(e.rows);
+                      }}
+                    >
+                      {capped
+                        ? `Open first ${limit.toString()} of ${e.rows.length.toString()}`
+                        : 'Open all'}
+                    </button>
+                  )}
+                  {actions.onTagGroup !== undefined && (
+                    <button
+                      type="button"
+                      className="button button--quiet button--small"
+                      data-tip={`Tag these products "${e.parentName}" (the tag is made if it is not there)`}
+                      onClick={() => {
+                        actions.onTagGroup?.(e.rows, e.parentName);
+                      }}
+                    >
+                      Tag family
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="button button--quiet button--small"
+                    onClick={() => {
+                      actions.onRemove(e.rows);
+                    }}
+                  >
+                    Remove all
+                  </button>
+                </span>
+              </summary>
               <ul className="recent__list recent__list--nested">
                 {e.rows.map((r) => (
                   <Row key={r.id} doc={r} actions={actions} />

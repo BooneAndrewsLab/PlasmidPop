@@ -1132,10 +1132,13 @@ and are not affected.
   section below Recent files. Each has **Keep** and **Remove**, and **Keep
   all** keeps every one. A kept document moves up to Recent files. Two or more
   unkept documents made from the same molecule (the three PCR products of one
-  template, say) are one line, "3 products of AF025746", that opens to them,
-  with **Keep all** and **Remove all** for the group; the same grouping shows
-  in Browse all files, where the line also has **Open all** (at most 10 at a
-  time: a larger group says **Open first 10 of 14**) and **Tag family**.
+  template, say) are one line, "3 products of AF025746", that opens to them
+  (a ▸ marks it, ▾ once open), with **Keep all** and **Remove all** for the
+  group on the line itself, so they work without opening it; the same grouping
+  shows in Browse all files, where the line also has **Open all** (at most 10
+  at a time: a larger group says **Open first 10 of 14**) and **Tag family**.
+  On a narrow screen the buttons wrap onto a line of their own under the
+  title.
   They act on the products the search and filters leave in the group. A
   document made from nothing recorded stands alone.
 - An unkept document is removed from this browser **30 days after it was
