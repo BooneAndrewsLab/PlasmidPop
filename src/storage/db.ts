@@ -11,6 +11,7 @@ import {
 import { parseGenBank } from '@/io';
 
 import { type StoredHistory } from './historyFormat';
+import { tagsOfRow } from './tags';
 
 /**
  * A document as kept in IndexedDB. The sequence and annotations are stored
@@ -131,12 +132,13 @@ export interface StoredDocument {
    */
   readonly cloneCheck?: StoredCloneCheck;
   /**
-   * The folder the user put this document in (#491, item 166), a name; absent
-   * for an Unfiled document and in every row from before version 16. A note
-   * about this browser's storage: it is in no GenBank text, download or
-   * link, but a backup carries it. Indexed from version 16.
+   * The tags the user gave this document (#491, item 166), sorted names;
+   * absent for an Untagged document and in every row from before version 17.
+   * A note about this browser's storage: it is in no GenBank text, download
+   * or link, but a backup carries it. A multi-value index from version 17
+   * (version 16 held a single `folder`, which the upgrade turned into a tag).
    */
-  readonly folder?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
 }
 
 /**
@@ -157,7 +159,7 @@ export interface StoredSummary {
   readonly updatedAt: number;
   readonly parentChecksum?: string;
   readonly parentName?: string;
-  readonly folder?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
 }
 
 /** The summary of a stored row: its small fields, none of its text. */
@@ -174,7 +176,7 @@ export function summaryOf(row: StoredDocument): StoredSummary {
     updatedAt: row.updatedAt,
     ...(row.parentChecksum === undefined ? {} : { parentChecksum: row.parentChecksum }),
     ...(row.parentName === undefined ? {} : { parentName: row.parentName }),
-    ...(row.folder === undefined ? {} : { folder: row.folder }),
+    ...(row.tags === undefined || row.tags.length === 0 ? {} : { tags: row.tags }),
   };
 }
 
@@ -435,14 +437,39 @@ export class PlasmidPopDb extends Dexie {
     this.version(15).stores({
       documents: 'id, updatedAt, name, checksum, kind, *versions',
     });
-    // Version 16 indexes the folder of a document and of its summary
-    // (#491, item 166), so renaming or deleting a folder finds its documents
-    // without reading any. No row is rewritten: a row with no `folder` is
-    // Unfiled, and an index leaves such rows out.
+    // Version 16 indexed the folder of a document and of its summary (#491,
+    // item 166, as built first: one folder per document). Dropped before a
+    // release for tags, but a development build wrote it, so version 17 reads
+    // it rather than losing it.
     this.version(16).stores({
       documents: 'id, updatedAt, name, checksum, kind, *versions, folder',
       summaries: 'id, updatedAt, folder',
     });
+    // Version 17 replaces the `folder` index with a multi-value `tags` index
+    // on the documents and their summaries, so renaming or deleting a tag
+    // finds its documents without reading any. A row that has a `folder`
+    // becomes one with `tags: [folder]` and loses the field; a row with none
+    // is untouched (an index leaves such rows out). The summaries are
+    // upgraded in the same pass, each from its own `folder`.
+    this.version(17)
+      .stores({
+        documents: 'id, updatedAt, name, checksum, kind, *versions, *tags',
+        summaries: 'id, updatedAt, *tags',
+      })
+      .upgrade(async (tx) => {
+        for (const table of ['documents', 'summaries']) {
+          await tx
+            .table<{ folder?: unknown; tags?: unknown }, string>(table)
+            .toCollection()
+            .modify((row) => {
+              if (!('folder' in row)) return;
+              const tags = tagsOfRow(row);
+              if (tags.length > 0) row.tags = tags;
+              else delete row.tags;
+              delete row.folder;
+            });
+        }
+      });
   }
 }
 

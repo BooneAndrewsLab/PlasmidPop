@@ -38,6 +38,7 @@ import {
 } from './historyCodec';
 import { type StoredHistory, isStoredHistory } from './historyFormat';
 import { expiredScratch } from './scratch';
+import { addTagTo, hasTag, removeTagFrom, renameTagIn } from './tags';
 
 const LAST_DOCUMENT_KEY = 'plasmidpop.lastDocument';
 const OPEN_DOCUMENTS_KEY = 'plasmidpop.openDocuments';
@@ -136,8 +137,8 @@ export interface DocumentSummary {
   /** What it was first made from (item 111), when it has a lineage; for grouping products. */
   readonly parentChecksum?: string;
   readonly parentName?: string;
-  /** The folder it is in (#491, item 166); absent when Unfiled. */
-  readonly folder?: string;
+  /** The tags it carries (#491, item 166), sorted; absent when Untagged. */
+  readonly tags?: readonly string[];
 }
 
 /**
@@ -295,8 +296,8 @@ export class DocumentRepository {
           now,
           // With the history: left alone, deleted, or written.
           row === undefined ? (existing?.versions ?? []) : row === null ? [] : preparedVersions,
-          // Saving a document never moves it out of its folder.
-          existing?.folder,
+          // Saving a document never takes its tags off.
+          existing?.tags,
         );
         await this.db.documents.put(stored);
         await this.db.summaries.put(summaryOf(stored));
@@ -317,7 +318,7 @@ export class DocumentRepository {
     createdAt: number,
     now: number,
     versions: readonly string[],
-    folder: string | undefined,
+    tags: readonly string[] | undefined,
   ): StoredDocument {
     const origin = provenance.origin;
     const checksum = documentChecksum(doc)?.text;
@@ -350,7 +351,7 @@ export class DocumentRepository {
       ...(provenance.derived ? { derived: true } : {}),
       ...(cloneCheck != null && cloneCheck.checksum === checksum ? { cloneCheck } : {}),
       ...(versions.length === 0 ? {} : { versions: [...versions] }),
-      ...(folder === undefined ? {} : { folder }),
+      ...(tags === undefined || tags.length === 0 ? {} : { tags: [...tags] }),
     };
   }
 
@@ -654,7 +655,7 @@ export class DocumentRepository {
         updatedAt: s.updatedAt,
         ...(s.parentChecksum === undefined ? {} : { parentChecksum: s.parentChecksum }),
         ...(s.parentName === undefined ? {} : { parentName: s.parentName }),
-        ...(s.folder === undefined ? {} : { folder: s.folder }),
+        ...(s.tags === undefined || s.tags.length === 0 ? {} : { tags: s.tags }),
       }));
   }
 
@@ -671,60 +672,86 @@ export class DocumentRepository {
   }
 
   /**
-   * Puts documents in a folder, or takes them out of theirs (null), without
-   * touching their times (#491, item 166): a folder is a note about storage,
-   * not an edit, so "Last updated" does not move. Gives each document that
-   * was there with the folder it had (null for none), which is what puts it
-   * back. A name must already be normalised (`resolveFolderName`).
+   * Changes the tags of documents, each by `change` from the tags it has,
+   * without touching their times (#491, item 166): a tag is a note about
+   * storage, not an edit, so "Last updated" does not move. Gives each document
+   * whose tags changed with the tags it had, which is what puts it back
+   * (`assignTags`). A document with no tags has no field on either row.
    */
-  async setFolder(
+  async changeTags(
     ids: readonly string[],
-    folder: string | null,
-  ): Promise<Map<string, string | null>> {
-    return this.assignFolders(ids.map((id) => [id, folder] as const));
-  }
-
-  /** Gives each document the folder paired with it (null for none): `setFolder` for several folders at once, as an Undo needs. */
-  async assignFolders(
-    assignments: readonly (readonly [string, string | null])[],
-  ): Promise<Map<string, string | null>> {
-    const previous = new Map<string, string | null>();
+    change: (tags: readonly string[], id: string) => string[],
+  ): Promise<Map<string, readonly string[]>> {
+    const previous = new Map<string, readonly string[]>();
     await this.db.transaction('rw', this.db.documents, this.db.summaries, async () => {
-      for (const [id, folder] of assignments) {
+      for (const id of ids) {
         const summary = await this.db.summaries.get(id);
-        if (summary === undefined) continue;
-        previous.set(id, summary.folder ?? null);
-        // `undefined` takes the field off the row: Unfiled has no field.
-        const change = { folder: folder ?? undefined };
-        await this.db.documents.update(id, change);
-        await this.db.summaries.update(id, change);
+        if (summary === undefined || previous.has(id)) continue;
+        const was = summary.tags ?? [];
+        const next = change(was, id);
+        if (next.length === was.length && next.every((t, i) => t === was[i])) continue;
+        previous.set(id, was);
+        // `undefined` takes the field off the row: Untagged has no field.
+        const update = { tags: next.length === 0 ? undefined : next };
+        await this.db.documents.update(id, update);
+        await this.db.summaries.update(id, update);
       }
     });
     return previous;
   }
 
-  /** The ids of the documents in a folder, from the index. */
-  async inFolder(folder: string): Promise<string[]> {
-    return this.db.summaries.where('folder').equals(folder).primaryKeys();
+  /** Gives each document the tags paired with it: what an Undo does with what `changeTags` gave back. */
+  async assignTags(assignments: readonly (readonly [string, readonly string[]])[]): Promise<void> {
+    const wanted = new Map(assignments);
+    await this.changeTags([...wanted.keys()], (_, id) => [...(wanted.get(id) ?? [])]);
   }
 
   /**
-   * Renames a folder: its documents take the new name (one that another
-   * folder already has joins them, so the two become one). Gives how many.
+   * Adds a tag (a name already normalised) to documents. Gives the documents
+   * that changed with the tags they had, and how many were left out because
+   * they carry `MAX_TAGS_PER_DOCUMENT` tags already.
    */
-  async renameFolder(from: string, to: string): Promise<number> {
+  async addTag(
+    ids: readonly string[],
+    tag: string,
+  ): Promise<{ readonly changed: Map<string, readonly string[]>; readonly full: number }> {
+    let full = 0;
+    const changed = await this.changeTags(ids, (tags) => {
+      const next = addTagTo(tags, tag);
+      if (next.length === tags.length && !hasTag(tags, tag)) full++;
+      return next;
+    });
+    return { changed, full };
+  }
+
+  /** Takes a tag off documents; gives the documents that had it, with the tags they had. */
+  async removeTag(ids: readonly string[], tag: string): Promise<Map<string, readonly string[]>> {
+    return this.changeTags(ids, (tags) => removeTagFrom(tags, tag));
+  }
+
+  /** The ids of the documents carrying a tag (the case is not told apart), from the index. */
+  async withTag(tag: string): Promise<string[]> {
+    const ids = await this.db.summaries.where('tags').equalsIgnoreCase(tag).primaryKeys();
+    return [...new Set(ids)];
+  }
+
+  /**
+   * Renames a tag on every document that has it (a name that is also there
+   * joins it: a document with both has one). Gives how many documents have it.
+   */
+  async renameTag(from: string, to: string): Promise<number> {
     if (from === to) return 0;
-    const ids = await this.inFolder(from);
-    await this.setFolder(ids, to);
+    const ids = await this.withTag(from);
+    await this.changeTags(ids, (tags) => renameTagIn(tags, from, to));
     return ids.length;
   }
 
   /**
-   * Deletes a folder: its documents become Unfiled and none is removed.
+   * Deletes a tag from every document that has it; no document is removed.
    * Gives what each had, so that Undo can put them back.
    */
-  async deleteFolder(folder: string): Promise<Map<string, string | null>> {
-    return this.setFolder(await this.inFolder(folder), null);
+  async deleteTag(tag: string): Promise<Map<string, readonly string[]>> {
+    return this.removeTag(await this.withTag(tag), tag);
   }
 
   /**

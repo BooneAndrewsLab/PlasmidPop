@@ -3,7 +3,7 @@ export * from './browseFilters';
 export * from './db';
 export * from './documentRepository';
 export * from './fileSystemAccess';
-export * from './folders';
+export * from './tags';
 export * from './historyCodec';
 export * from './historyFormat';
 export * from './scratch';

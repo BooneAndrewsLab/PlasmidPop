@@ -13,8 +13,8 @@ export interface ListedRow {
   readonly updatedAt: number;
   readonly parentChecksum?: string;
   readonly parentName?: string;
-  /** The folder it is in (#491); absent when Unfiled. */
-  readonly folder?: string;
+  /** The tags it carries (#491), sorted; absent when Untagged. */
+  readonly tags?: readonly string[];
 }
 
 /** What the browse panel orders by. */

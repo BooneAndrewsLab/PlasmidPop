@@ -1,7 +1,7 @@
 import { type Alphabet } from '@/core';
 
 /**
- * Filters of the browse panel beside its search, folder and sort (#491, stage
+ * Filters of the browse panel beside its search, tags and sort (#491, stage
  * C): the molecule, the topology, how recently it changed, and the family of
  * documents made from one parent. Pure; the panel keeps the choices.
  *
