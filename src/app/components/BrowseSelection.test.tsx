@@ -21,7 +21,7 @@ function row(id: string, over: Partial<DocumentSummary> = {}): DocumentSummary {
     alphabet: 'nucleotide',
     featureCount: 0,
     kind: 'file',
-    updatedAt: Date.now() - 1000,
+    updatedAt: NOW - 1000,
     ...over,
   };
 }
