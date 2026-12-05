@@ -32,10 +32,8 @@ function mockMedia(matching: readonly string[]): void {
         onchange: null,
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
         dispatchEvent: () => false,
-      }) as MediaQueryList,
+      }) as Omit<MediaQueryList, 'addListener' | 'removeListener'> as MediaQueryList,
     configurable: true,
     writable: true,
   });

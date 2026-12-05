@@ -163,10 +163,8 @@ describe('the toolbar on a short window (#296)', () => {
         onchange: null,
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
         dispatchEvent: () => false,
-      }) as MediaQueryList;
+      }) as Omit<MediaQueryList, 'addListener' | 'removeListener'> as MediaQueryList;
     Object.defineProperty(window, 'matchMedia', {
       value: matchMedia,
       configurable: true,

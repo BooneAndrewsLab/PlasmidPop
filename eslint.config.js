@@ -22,8 +22,8 @@ const noTitleAttribute = {
         'Use data-tip instead of title: the app draws its own tooltip (item 95, TooltipLayer).',
     },
     schema: [],
+    defaultOptions: [],
   },
-  defaultOptions: [],
   create(context) {
     return {
       JSXAttribute(node) {

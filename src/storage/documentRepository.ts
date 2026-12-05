@@ -146,13 +146,18 @@ export interface DocumentSummary {
  * bases (it should not happen: an edit drops it) is left off rather than
  * losing the document.
  */
-function withStoredRead<D extends SeqDocument | undefined>(
-  doc: D,
+function withStoredRead(doc: SeqDocument, read: SequencingRead | undefined): SeqDocument;
+function withStoredRead(
+  doc: SeqDocument | undefined,
   read: SequencingRead | undefined,
-): D {
+): SeqDocument | undefined;
+function withStoredRead(
+  doc: SeqDocument | undefined,
+  read: SequencingRead | undefined,
+): SeqDocument | undefined {
   if (doc === undefined || read === undefined) return doc;
   try {
-    return doc.setRead(read) as D;
+    return doc.setRead(read);
   } catch {
     return doc;
   }
