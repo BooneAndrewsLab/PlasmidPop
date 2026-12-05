@@ -69,8 +69,8 @@ export function cspDirectives(parts: CspParts): string[] {
   ];
 }
 
-const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/g;
-const INLINE_STYLE = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/g;
+const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const INLINE_STYLE = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
 /** A script the browser does not run (JSON-LD and other data blocks). */
 const DATA_BLOCK = /\btype\s*=\s*["']?application\/(?:ld\+)?json/i;
 const CHARSET = /<meta\s+charset=[^>]*>/i;

@@ -117,6 +117,13 @@ describe('the policy written into index.html', () => {
     expect(directive(policy, 'style-src')).toContain(sha('p{}'));
   });
 
+  it('hashes an inline script and style written with upper-case tag names', () => {
+    const page = '<HTML><HEAD><SCRIPT>let b = 2;</SCRIPT><STYLE>a{}</STYLE></HEAD></HTML>';
+    const policy = cspFor(page, opts(null));
+    expect(directive(policy, 'script-src')).toContain(sha('let b = 2;'));
+    expect(directive(policy, 'style-src')).toContain(sha('a{}'));
+  });
+
   it('hashes neither the JSON-LD block nor a script that has a src', () => {
     const jsonLd = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1];
     expect(jsonLd).toBeDefined();
