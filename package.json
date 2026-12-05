@@ -35,12 +35,12 @@
     "bench": "npm run build && node scripts/bench/open-scan.ts"
   },
   "dependencies": {
-    "dexie": "^4.4.6",
+    "dexie": "^4.4.7",
     "fflate": "^0.8.3",
     "jspdf": "^4.2.1",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "svg2pdf.js": "^2.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "svg2pdf.js": "^2.9.0",
     "xz-decompress": "^0.2.3"
   },
   "devDependencies": {
@@ -50,7 +50,7 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24.0.0",
-    "@types/react": "^19.2.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.2",
