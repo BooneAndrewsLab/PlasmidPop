@@ -2152,6 +2152,54 @@ them (the JSON-escaped header, a bad base after one good record, a file with no
 `>` header). The confirming run scored 94.69 with no survivors on changed
 lines, and nothing is left as equivalent.
 
+## At 1.28.0: the release pass on changed lines (2026-12-04)
+
+`npm run mutate:changed` scored 94.59 (floor 90) with 34 survivors and
+uncovered mutants on lines changed since v1.27.0 (`protocol.ts` 8,
+`protocolText.ts` 22, `backup.ts` 2, `historyCodec.ts` 2) and 2 timeouts, both
+loops. Each was applied by hand and the nearest tests rerun. The confirming run
+scored 94.71 with 3 left on changed lines, all equivalent below.
+
+**Killed by new tests (31):**
+
+- `protocol.test.ts`, "the step and oligos of one lineage node": `protocolStepFor`
+  gives null for a leaf and for a pruned (`elided`) branch (L351, 5 mutants), and
+  `nodeOligos` gives `[]` for a leaf (L448, 2 mutants, one of them uncovered).
+  Until then both were reached only through `collectSteps`, which handles those
+  two cases before calling.
+- `route.test.ts` (`routeBlocks` in `protocolText.ts`, 20 mutants): the route
+  text in the singular (`A route of 1 stage`, `1 oligo for 1 stage`; forward and
+  reverse primers with one sequence make one oligo) and in the plural; a route
+  with no primer (the "None: ..." sentence, no count line); the document's
+  caveats written as paragraphs; the heading of the two "cannot be worked out"
+  digests; a stage with no checksum (no stray `, null`); a stage that starts
+  from two earlier stages (`.join(' and ')`).
+- `backup.test.ts`, "puts back only the strings of a row's versions": a row's
+  `versions` keeps its strings, and no field is written for none, an empty list,
+  a list with no strings or a value that is no list (`backup.ts` L294 and L302).
+- `historyCodec.test.ts`, "writes a layout field only for a feature that has
+  one": the stored feature has no `layout` key unless it has a layout (L224), and
+  an empty `unplaced` list is not stored (L254).
+
+Equivalent, left as a survivor (3):
+
+- **A guard whose other case is handled before it (1):** `protocol.ts` L423
+  `made !== null` as `true` in `collectSteps`: `protocolStepFor` returns null
+  only for a missing step and for `elided`, and both return earlier in the same
+  function. The check is there for the type.
+- **An empty block list replaced by a string the renderers ignore (2):**
+  `protocolText.ts` L255 (`const out: Block[] = []` in `colonyBlocks`) and L451
+  (`: []` of a non-last stage's colony blocks), as `['Stryker was here']`.
+  `markdownOf` and `htmlOf` switch on `b.t`, which a string does not have, so
+  it prints nothing; neither function is exported, so only the rendered text is
+  visible.
+
+None was killed only by a skipped suite, and none is left in doubt. The first
+confirming attempt stopped in the dry run on `BrowseSelection.test.tsx` ("selects
+the unkept documents"), which fails now and then because its rows are stamped
+with `Date.now()` and tie on the millisecond; it passed alone and on the rerun
+(#491, not changed here).
+
 ## Stale survivors, and `--remeasure`
 
 Stryker's incremental report keeps a mutant's verdict while its lines stand.
