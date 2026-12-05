@@ -124,6 +124,22 @@ describe('the policy written into index.html', () => {
     expect(directive(policy, 'style-src')).toContain(sha('a{}'));
   });
 
+  it('hashes an inline script and style whose end tag carries whitespace or attributes', () => {
+    // The HTML parser ends the element at any `</script` + word boundary up to `>`.
+    const page =
+      '<html><head><script>let c = 3;</script\t\n bar><style>b{}</style\tx="y"></head></html>';
+    const policy = cspFor(page, opts(null));
+    expect(directive(policy, 'script-src')).toContain(sha('let c = 3;'));
+    expect(directive(policy, 'style-src')).toContain(sha('b{}'));
+  });
+
+  it('does not end a script at a longer tag name such as </scripts>', () => {
+    const page = '<html><head><script>a = "</scripts>"; b();</script></head></html>';
+    expect(directive(cspFor(page, opts(null)), 'script-src')).toContain(
+      sha('a = "</scripts>"; b();'),
+    );
+  });
+
   it('hashes neither the JSON-LD block nor a script that has a src', () => {
     const jsonLd = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1];
     expect(jsonLd).toBeDefined();
