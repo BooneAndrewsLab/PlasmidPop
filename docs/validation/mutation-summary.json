@@ -1,17 +1,17 @@
 {
-  "score": 94.68,
+  "score": 94.71,
   "floor": 90,
-  "date": "2026-11-23",
-  "appVersion": "1.26.0",
-  "run": "release run",
+  "date": "2026-12-04",
+  "appVersion": "1.28.0",
+  "run": "the pre-release run on the changes since v1.27.0",
   "stryker": "10.0.0",
   "counts": {
-    "Ignored": 2639,
-    "Killed": 24701,
+    "Ignored": 2640,
+    "Killed": 24832,
     "NoCoverage": 135,
     "RuntimeError": 10,
     "Survived": 1278,
-    "Timeout": 467
+    "Timeout": 469
   },
   "files": [
     {
@@ -408,18 +408,18 @@
     },
     {
       "file": "src/core/cloning/protocol.ts",
-      "score": 96.19,
+      "score": 96.5,
       "killed": 303,
       "timeout": 0,
-      "survived": 12,
+      "survived": 11,
       "noCoverage": 0
     },
     {
       "file": "src/core/cloning/protocolText.ts",
-      "score": 97.09,
-      "killed": 434,
+      "score": 97.45,
+      "killed": 534,
       "timeout": 0,
-      "survived": 13,
+      "survived": 14,
       "noCoverage": 0
     },
     {
@@ -432,8 +432,8 @@
     },
     {
       "file": "src/core/diff/documentDiff.ts",
-      "score": 94.97,
-      "killed": 531,
+      "score": 94.91,
+      "killed": 525,
       "timeout": 16,
       "survived": 28,
       "noCoverage": 1
@@ -456,8 +456,8 @@
     },
     {
       "file": "src/core/document/extract.ts",
-      "score": 99.12,
-      "killed": 339,
+      "score": 99.1,
+      "killed": 331,
       "timeout": 0,
       "survived": 3,
       "noCoverage": 0
@@ -480,9 +480,9 @@
     },
     {
       "file": "src/core/history/history.ts",
-      "score": 95.13,
-      "killed": 330,
-      "timeout": 2,
+      "score": 95.29,
+      "killed": 340,
+      "timeout": 4,
       "survived": 15,
       "noCoverage": 2
     },
@@ -592,8 +592,8 @@
     },
     {
       "file": "src/io/fasta/fasta.ts",
-      "score": 98.36,
-      "killed": 179,
+      "score": 98.44,
+      "killed": 188,
       "timeout": 1,
       "survived": 3,
       "noCoverage": 0
@@ -681,7 +681,7 @@
     {
       "file": "src/io/snapgene/writeSnapGene.ts",
       "score": 100,
-      "killed": 717,
+      "killed": 733,
       "timeout": 4,
       "survived": 0,
       "noCoverage": 0
@@ -704,8 +704,8 @@
     },
     {
       "file": "src/storage/backup.ts",
-      "score": 99.77,
-      "killed": 437,
+      "score": 99.78,
+      "killed": 450,
       "timeout": 2,
       "survived": 1,
       "noCoverage": 0
@@ -720,8 +720,8 @@
     },
     {
       "file": "src/storage/historyFormat.ts",
-      "score": 99.69,
-      "killed": 633,
+      "score": 99.68,
+      "killed": 630,
       "timeout": 0,
       "survived": 2,
       "noCoverage": 0
