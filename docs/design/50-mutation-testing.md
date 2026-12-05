@@ -24,6 +24,13 @@ that ran it) records every verdict, and a later run retests only the mutants
 whose code or covering tests changed. The first full run took 60 minutes; the
 incremental run after the new tests took 25.
 
+**After the triage, refresh the Validation page.** Once the version is bumped, run
+`npm run mutate:summary -- --date <the day the run finished> --run "the pre-release run on the changes
+since vX.Y.Z"`. It turns the last report into `docs/validation/mutation-summary.json`, which the guide's
+Validation page is built from and which reads the version from `package.json`, so it has to run after the
+bump. Commit it in the release commit. Forgetting it leaves the page showing the previous release's
+numbers (it still read 1.26.0 at 1.27.0's release).
+
 Survivors in the HTML report (`reports/mutation/mutation.html`) are triaged
 as a missing test, an equivalent mutant (no observable change), dead code
 or not worth a test. Missing tests are written before the release.
