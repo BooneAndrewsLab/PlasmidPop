@@ -110,6 +110,13 @@ describe('the policy written into index.html', () => {
     expect(directive(policy, 'style-src')).toContain(sha(style));
   });
 
+  it('hashes an inline script and style whose closing tag has a space before the bracket', () => {
+    const page = '<html><head><script>let a = 1;</script ><style>p{}</style ></head></html>';
+    const policy = cspFor(page, opts(null));
+    expect(directive(policy, 'script-src')).toContain(sha('let a = 1;'));
+    expect(directive(policy, 'style-src')).toContain(sha('p{}'));
+  });
+
   it('hashes neither the JSON-LD block nor a script that has a src', () => {
     const jsonLd = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1];
     expect(jsonLd).toBeDefined();

@@ -445,7 +445,7 @@ function EnzymeTr({
   const { enzyme, members, count, host: marks, site, profile } = row;
   const ticked = members.some((e) => shownEnzymes.has(e.name));
   const marked = isHostMethylationSensitive(enzyme.name) ? countMarked(marks) : 0;
-  const kind = overhangKind(enzyme).replace("'", '′');
+  const kind = overhangKind(enzyme).replaceAll("'", '′');
   const tab = stop ? 0 : -1;
   return (
     <tr
@@ -591,7 +591,7 @@ function EnzymeDetail({ doc, list, row, onPartner }: DetailProps) {
   const shown = firstSites(site, count, MAX_DETAIL_SITES);
   const others = members.filter((e) => e !== enzyme).map((e) => e.name);
   const marked = isHostMethylationSensitive(enzyme.name) ? countMarked(marks) : 0;
-  const kind = overhangKind(enzyme).replace("'", '′');
+  const kind = overhangKind(enzyme).replaceAll("'", '′');
   const canPair =
     list.pairable.length >= 2 && list.pairable.some((r) => r.members.includes(enzyme.name));
   return (

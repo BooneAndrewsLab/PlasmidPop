@@ -205,6 +205,14 @@ describe('protocol text of reactions', () => {
     ],
   };
 
+  it('escapes a backslash in a table cell so it cannot swallow the pipe after it', () => {
+    const md = protocolToMarkdown({
+      ...protocol,
+      oligos: [oligo('R\\', 'TTGGCCAATT', null)],
+    });
+    expect(md).toContain('| R\\\\ | TTGGCCAATT |');
+  });
+
   it('writes the oligo table', () => {
     const md = protocolToMarkdown(protocol);
     expect(md).toContain(

@@ -277,7 +277,7 @@ function colonyBlocks(colonyPcr: Protocol['colonyPcr']): Block[] {
   return out;
 }
 
-const mdCell = (s: string): string => s.replace(/\|/g, '\\|');
+const mdCell = (s: string): string => s.replace(/[\\|]/g, '\\$&');
 
 function markdownOf(title: string, page: readonly Block[]): string {
   const lines: string[] = [`# ${title}`, ''];
