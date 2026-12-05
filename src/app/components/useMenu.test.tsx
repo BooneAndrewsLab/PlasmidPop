@@ -3,6 +3,13 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { useMenu } from './useMenu';
 
+// The first component of the CSS `translate` shorthand, in px. jsdom 30
+// reads back what was set ('-84px 0'); jsdom 31 and browsers may drop the
+// zero y ('-84px'), so only the x component is compared.
+function shiftX(list: HTMLElement): number {
+  return parseFloat(list.style.translate.split(' ')[0] ?? '');
+}
+
 function Menu() {
   const { open, toggle, ref } = useMenu();
   return (
@@ -46,11 +53,11 @@ describe('useMenu keeps an open list inside the window', () => {
   });
 
   it('shifts a list running past the right edge back in (phone File menu)', () => {
-    expect(openAt(360, 176, 436).style.translate).toBe('-84px 0');
+    expect(shiftX(openAt(360, 176, 436))).toBe(-84);
   });
 
   it('shifts a list running past the left edge back in', () => {
-    expect(openAt(360, -20, 200).style.translate).toBe('28px 0');
+    expect(shiftX(openAt(360, -20, 200))).toBe(28);
   });
 
   it('leaves a list that fits where it is', () => {
@@ -58,7 +65,7 @@ describe('useMenu keeps an open list inside the window', () => {
   });
 
   it('keeps the left edge in view when the list is wider than the window', () => {
-    expect(openAt(300, 100, 500).style.translate).toBe('-92px 0');
+    expect(shiftX(openAt(300, 100, 500))).toBe(-92);
   });
 
   it('caps a list too tall for the room below it, so it scrolls inside', () => {
