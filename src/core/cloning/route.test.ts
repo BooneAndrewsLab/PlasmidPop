@@ -408,6 +408,73 @@ describe('route text', () => {
     );
   });
 
+  it('says stage and oligo in the singular for one, and says so when no step used a primer (mutation triage 1.28.0)', () => {
+    // Forward and reverse primers with one sequence are one oligo.
+    const same = finalDoc(
+      ligation([cut(leaf('pBack', 3000)), pcr('GFP PCR', R1, leaf('pSrc', 5000))]),
+    );
+    const one = must(buildRoute(same));
+    expect(one.stages).toHaveLength(1);
+    expect(one.oligos).toHaveLength(1);
+    const md = routeToMarkdown(one);
+    expect(md).toContain('A route of 1 stage, built from');
+    expect(md).toContain('\n1 oligo for 1 stage. Two different oligos');
+    expect(md).not.toContain('stages');
+    expect(md).not.toContain('oligos for');
+    expect(md).not.toContain('None: no step of this route used a primer.');
+    // Several of each keep the plural.
+    expect(routeToMarkdown(must(buildRoute(twoRounds)))).toContain('\n3 oligos for 2 stages. Two');
+
+    // No primer anywhere: the table gives way to a sentence, and there is no count line.
+    const bare = finalDoc(ligation([cut(leaf('pBack', 3000)), leaf('insert', 700)]));
+    const none = must(buildRoute(bare));
+    expect(none.oligos).toEqual([]);
+    const text = routeToMarkdown(none);
+    expect(text).toContain('## Oligos to order\n\nNone: no step of this route used a primer.\n');
+    expect(text).not.toContain('0 oligos');
+    expect(text).not.toContain('Two different oligos');
+    expect(routeToHtml(none)).toContain('<p>None: no step of this route used a primer.</p>');
+  });
+
+  it('writes the document’s caveats as paragraphs before the oligos (mutation triage 1.28.0)', () => {
+    const route = must(buildRoute(twoRounds.insert(0, 'ACGT')));
+    expect(route.caveats).toHaveLength(1);
+    const md = routeToMarkdown(route);
+    const caveat = must(route.caveats[0]);
+    expect(md).toContain(`${caveat}\n\n## Oligos to order`);
+    expect(routeToHtml(route)).toContain(`<p>${caveat}</p>`);
+  });
+
+  it('heads the digest of a stage it cannot work out, and writes a stage with no checksum without one (mutation triage 1.28.0)', () => {
+    const md = routeToMarkdown(must(buildRoute(twoRounds)));
+    expect(md).toContain(
+      '### Expected diagnostic digest\n\nCannot be worked out here: no open tab',
+    );
+    const bare = finalDoc(ligation([cut({ ...step1, checksum: null }), leaf('insert', 700)]));
+    const text = routeToMarkdown(must(buildRoute(bare)));
+    expect(text).toContain(
+      '### Expected diagnostic digest\n\nCannot be worked out: the record has no checksum',
+    );
+    // The line under the stage heading has no checksum to give, and no stray comma.
+    expect(text).toContain('## Stage 1 of 2: pStep1\n\n3,312 bp, circular.\n');
+    expect(routeToHtml(must(buildRoute(bare)))).toContain('<h3>Expected diagnostic digest</h3>');
+  });
+
+  it('names every earlier stage a stage starts from, joined by "and" (mutation triage 1.28.0)', () => {
+    const other: LineageNode = {
+      ...step1,
+      name: 'pStep1b',
+      checksum: 'cdseguid=OTHEROTHEROTHEROTHEROTHERO',
+    };
+    const route = must(buildRoute(finalDoc(ligation([cut(step1), cut(other)]))));
+    expect(route.stages).toHaveLength(3);
+    const md = routeToMarkdown(route);
+    expect(md).toContain('Starts from pStep1 (stage 1) and pStep1b (stage 2).');
+    // A stage that starts from nothing earlier says nothing of the kind.
+    expect(md).toContain('## Stage 1 of 3: pStep1\n\n3,312 bp, circular, cdseguid=');
+    expect(md).not.toMatch(/## Stage 1 of 3[^#]*Starts from/);
+  });
+
   it('leaves the one-product protocol as it was', () => {
     const md = protocolToMarkdown(must(buildProtocol(twoRounds)));
     expect(md.startsWith('# Protocol: pFinal\n')).toBe(true);

@@ -17,6 +17,8 @@ import {
   q5MeltingTemperature,
   buildProtocol,
   designOverlapExtension,
+  nodeOligos,
+  protocolStepFor,
   recordOverlapExtension,
   ngOf,
   pmolOf,
@@ -813,5 +815,26 @@ describe('diagnosticDigests against wrong clones (item 132, #355)', () => {
     for (const d of must(buildProtocol(doc, { diagnosticCount: 1000 })).diagnostics) {
       expect(d.wrong).toEqual([]);
     }
+  });
+});
+
+describe('the step and oligos of one lineage node (mutation triage 1.28.0)', () => {
+  const elided: LineageNode = {
+    ...leaf('pruned', 900),
+    step: { op: 'elided', parents: [], nodes: 4 },
+  };
+
+  it('has no reaction for a leaf or a pruned branch, and one for a molecule that was made', () => {
+    expect(protocolStepFor(leaf('pBase', 4000), {})).toBeNull();
+    expect(protocolStepFor(elided, {})).toBeNull();
+    expect(protocolStepFor(pcrNode(), {})).toMatchObject({ kind: 'pcr', product: 'insert PCR' });
+  });
+
+  it('has no oligos for a leaf, a pruned branch or a reaction that used no primer', () => {
+    expect(nodeOligos(leaf('pBase', 4000), undefined)).toEqual([]);
+    expect(nodeOligos(elided, undefined)).toEqual([]);
+    const edited: LineageNode = { ...leaf('pEdit', 100), step: { op: 'edited', parents: [] } };
+    expect(nodeOligos(edited, undefined)).toEqual([]);
+    expect(nodeOligos(pcrNode(), undefined).map((o) => o.name)).toEqual(['F1', 'R1']);
   });
 });

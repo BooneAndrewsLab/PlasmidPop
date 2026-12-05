@@ -192,6 +192,31 @@ describe('encodeHistory / decodeHistory', () => {
     expect(back.present.getFeature('split')?.layout).toBeUndefined();
   });
 
+  it('writes a layout field only for a feature that has one, and no list for no unplaced features (mutation triage 1.28.0)', () => {
+    const parsed = parseLocation('join(1001..1100,AF032048.1:67..345)', 2000, 'circular');
+    const laid = plasmid.updateFeature('split', {
+      segments: parsed.segments,
+      layout: parsed.layout,
+    });
+    const row = encodeHistory('d', input(History.create(laid, { at: 0 })));
+    const features = row?.base.features ?? [];
+    expect(features.length).toBeGreaterThan(1);
+    for (const f of features) {
+      // present with a value on `split`, absent (not `undefined`) on the rest
+      expect(Object.keys(f).includes('layout')).toBe(f.id === 'split');
+    }
+    expect(features.find((f) => f.id === 'split')?.layout).toEqual(parsed.layout);
+
+    // An empty list of unplaced features is the same as none: no field in the row.
+    const empty = encodeHistory(
+      'd',
+      input(History.create(plasmid.setMetadata({ unplaced: [] }), { at: 0 })),
+    );
+    expect(Object.keys(empty?.base.metadata ?? {})).not.toContain('unplaced');
+    const none = encodeHistory('d', input(History.create(plasmid, { at: 0 })));
+    expect(Object.keys(none?.base.metadata ?? {})).not.toContain('unplaced');
+  });
+
   it('stores the features with no part on the sequence, and their removal (#478)', () => {
     const gb = [
       'LOCUS       T          60 bp    DNA     linear   SYN 01-JAN-2000',

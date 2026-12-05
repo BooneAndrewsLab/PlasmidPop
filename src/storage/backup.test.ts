@@ -482,6 +482,30 @@ describe('restoring odd backups', () => {
     expect(Object.keys(got ?? {})).not.toContain('parentName');
   });
 
+  it('puts back only the strings of a row’s versions, and no field when none are usable (item 162, mutation triage 1.28.0)', async () => {
+    const row = await validRow();
+    const { versions: _v, ...bare } = row;
+    const restored = async (extra: Record<string, unknown>) => {
+      const target = fresh().db;
+      const report = await restoreBackup(
+        zipOf({ 'documents/0001.json': { document: { ...bare, ...extra } } }),
+        target,
+      );
+      expect(report).toMatchObject({ added: 1, skipped: [] });
+      const stored = await target.documents.get('d1');
+      if (stored === undefined) throw new Error('not restored');
+      return stored;
+    };
+    // The strings of a list stay, in order; whatever else is in it goes.
+    expect((await restored({ versions: ['a', 7, 'b', null] })).versions).toEqual(['a', 'b']);
+    // A backup from before item 162 has none, and the row gets none (not an empty list).
+    expect(Object.keys(await restored({}))).not.toContain('versions');
+    // An empty list, a list with no strings and a value that is no list give none either.
+    for (const unusable of [[], [7, null], 'abc', 5, null, { 0: 'a' }]) {
+      expect(Object.keys(await restored({ versions: unusable }))).not.toContain('versions');
+    }
+  });
+
   it('removes the stored history of a document the backup replaces without one', async () => {
     const a = fresh();
     await a.repo.save('d1', doc('new'), null);
