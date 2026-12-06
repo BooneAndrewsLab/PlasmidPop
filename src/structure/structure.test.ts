@@ -308,6 +308,50 @@ describe('structureTarget', () => {
       protein: 'MKG',
       accession: 'P69905',
       residues: [2],
+      hints: { proteinId: null, gene: null, organism: null },
+      searchText: 'hba',
+      product: null,
+    });
+  });
+  it('carries protein_id, gene and the record’s organism as lookup hints', () => {
+    const hinted = SeqDocument.create({
+      name: 'd',
+      sequence: 'ATGAAAGGGTGACCC',
+      topology: 'linear',
+      features: [
+        createFeature({
+          id: 's',
+          type: 'source',
+          name: 's',
+          segments: [rangeSegment(0, 15)],
+          qualifiers: [{ name: 'organism', value: 'Homo sapiens' }],
+        }),
+        createFeature({
+          id: 'c',
+          type: 'CDS',
+          name: 'x',
+          segments: [rangeSegment(0, 12)],
+          qualifiers: [
+            { name: 'protein_id', value: 'NP_000198.2' },
+            { name: 'gene', value: 'INS' },
+          ],
+        }),
+      ],
+    });
+    expect(structureTarget(hinted, null, 'c')?.searchText).toBe('INS');
+    // 'synthetic construct' names no species: no organism hint from it.
+    const synth = SeqDocument.create({
+      name: 'd',
+      sequence: 'ATGAAAGGGTGACCC',
+      topology: 'linear',
+      metadata: { organism: 'synthetic construct' },
+      features: hinted.features.all(),
+    });
+    expect(structureTarget(synth, null, 'c')?.hints.organism).toBe('Homo sapiens');
+    expect(structureTarget(hinted, null, 'c')?.hints).toEqual({
+      proteinId: 'NP_000198.2',
+      gene: 'INS',
+      organism: 'Homo sapiens',
     });
   });
   it('marks nothing when the whole CDS is selected', () => {
@@ -342,6 +386,9 @@ describe('structureTarget', () => {
       protein: 'MKGAV',
       accession: 'A0A024R4E5',
       residues: [2, 3],
+      hints: { proteinId: null, gene: null, organism: null },
+      searchText: 'HBA',
+      product: null,
     });
   });
 });

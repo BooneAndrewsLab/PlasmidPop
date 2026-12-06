@@ -6,10 +6,11 @@
 
 import { isCodingFeature, translateCds } from '../core/analysis/cdsTranslation';
 import type { SeqDocument } from '../core/document';
-import type { Feature, FeatureId } from '../core/features';
+import { type Feature, type FeatureId, firstQualifier } from '../core/features';
 import type { Range } from '../core/range';
 
 import { uniProtAccessionOf } from './accession';
+import type { LookupHints } from './lookup';
 import { proteinOf, residuesInProteinSelection, residuesInSelection } from './residues';
 
 export interface StructureTarget {
@@ -26,6 +27,45 @@ export interface StructureTarget {
    * nothing.
    */
   readonly residues: readonly number[];
+  /** What the record says of the protein, for the explicit UniProt lookup (#504). */
+  readonly hints: LookupHints;
+  /**
+   * The feature's own name for the autocomplete box (its `/gene`, else
+   * `/product`, else its name), or `null`. Prefilled, not searched: the first
+   * search waits for the user to focus or edit the box (#504).
+   */
+  readonly searchText: string | null;
+  /** The feature's `/product`, searched along with the name while the box is unedited. */
+  readonly product: string | null;
+}
+
+/** The text the autocomplete box starts with: `/gene`, else `/product`, else the name. */
+function searchTextOf(feature: Feature | undefined): string | null {
+  if (feature === undefined) return null;
+  return hintOf(feature, 'gene') ?? hintOf(feature, 'product') ?? (feature.name.trim() || null);
+}
+
+/** Organism names that name no species: a boost on them would rank nothing. */
+const NOT_A_SPECIES = /synthetic|construct|vector|plasmid|unidentified|unclassified|artificial/i;
+/** A binomial: Genus species, optionally followed by a strain. */
+const BINOMIAL = /^[A-Z][a-z]+ [a-z][a-z-]+(?: |$)/;
+
+function hintOf(feature: Feature | undefined, name: string): string | null {
+  const value = feature === undefined ? undefined : firstQualifier(feature, name)?.trim();
+  return value === undefined || value === '' ? null : value;
+}
+
+/** The record's organism: its metadata, else a `source` feature's `/organism`. */
+function organismOf(doc: SeqDocument, features: readonly Feature[]): string | null {
+  const real = (name: string | null): string | null =>
+    name === null || NOT_A_SPECIES.test(name) || !BINOMIAL.test(name) ? null : name;
+  const meta = real(doc.metadata.organism.trim() || null);
+  if (meta !== null) return meta;
+  for (const f of features) {
+    const fromSource = real(hintOf(f, 'organism'));
+    if (fromSource !== null) return fromSource;
+  }
+  return null;
 }
 
 function featureLabel(feature: Feature): string {
@@ -42,6 +82,13 @@ function cdsTarget(doc: SeqDocument, feature: Feature, selection: Range | null):
     protein,
     accession: uniProtAccessionOf(feature),
     residues: covered.length >= protein.length ? [] : covered,
+    hints: {
+      proteinId: hintOf(feature, 'protein_id'),
+      gene: hintOf(feature, 'gene'),
+      organism: organismOf(doc, doc.features.all()),
+    },
+    searchText: searchTextOf(feature),
+    product: hintOf(feature, 'product'),
   };
 }
 
@@ -63,6 +110,10 @@ export function structureTarget(
       (picked === undefined ? null : uniProtAccessionOf(picked)) ??
       features.map(uniProtAccessionOf).find((a) => a !== null) ??
       null;
+    const withHint = (name: string): Feature | undefined =>
+      picked !== undefined && hintOf(picked, name) !== null
+        ? picked
+        : features.find((f) => hintOf(f, name) !== null);
     const covered = selection === null ? [] : residuesInProteinSelection(selection, protein.length);
     return {
       kind: 'protein',
@@ -70,6 +121,17 @@ export function structureTarget(
       protein,
       accession,
       residues: covered.length >= protein.length ? [] : covered,
+      hints: {
+        proteinId: hintOf(withHint('protein_id'), 'protein_id'),
+        gene: hintOf(withHint('gene'), 'gene'),
+        organism: organismOf(doc, features),
+      },
+      searchText: searchTextOf(
+        picked !== undefined && searchTextOf(picked) !== null
+          ? picked
+          : features.find((f) => searchTextOf(f) !== null),
+      ),
+      product: hintOf(withHint('product'), 'product'),
     };
   }
   const picked = features.find((f) => f.id === selectedFeatureId);

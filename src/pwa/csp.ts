@@ -19,6 +19,12 @@ export const NCBI_ORIGIN = 'https://eutils.ncbi.nlm.nih.gov';
  */
 export const ALPHAFOLD_ORIGIN = 'https://alphafold.ebi.ac.uk';
 
+/**
+ * And UniProt (#504): searched for an accession, only when the user presses
+ * Look up in the Structure panel, by an identifier or gene and organism name.
+ */
+export const UNIPROT_ORIGIN = 'https://rest.uniprot.org';
+
 /** A CSP hash source for inline script or style text, exactly as it is in the page. */
 export function cspHash(text: string): string {
   return `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
@@ -70,7 +76,7 @@ export function cspDirectives(parts: CspParts): string[] {
     line('script-src', ["'self'", "'wasm-unsafe-eval'", ...parts.scriptHashes, ...matomo]),
     line('style-src', ["'self'", ...parts.styleHashes]),
     line('img-src', ["'self'", 'data:', 'blob:', ...matomo]),
-    line('connect-src', ["'self'", NCBI_ORIGIN, ALPHAFOLD_ORIGIN, ...matomo]),
+    line('connect-src', ["'self'", NCBI_ORIGIN, ALPHAFOLD_ORIGIN, UNIPROT_ORIGIN, ...matomo]),
     line('worker-src', ["'self'"]),
     line('manifest-src', ["'self'"]),
     line('base-uri', ["'none'"]),
