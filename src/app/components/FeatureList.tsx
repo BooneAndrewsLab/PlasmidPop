@@ -233,6 +233,29 @@ function TranslationNotice({
 }
 
 /**
+ * **Structure…** under a selected CDS, or any feature of a protein document
+ * (#363, item 304): opens the panel that fetches the AlphaFold DB model.
+ * Nothing is sent by opening it.
+ */
+function StructureAction({ protein }: { readonly protein: boolean }) {
+  return (
+    <div className="feature-item__actions feature-item__actions--wrap">
+      <button
+        type="button"
+        className="button button--quiet button--small"
+        data-tip="Show the predicted structure of this protein from the AlphaFold DB, with the selected residues marked. Only a UniProt accession is sent, and only when you press Fetch."
+        onClick={() => {
+          analytics.track('structure', 'open', protein ? 'protein' : 'cds');
+          editorStore.requestStructure();
+        }}
+      >
+        Structure…
+      </button>
+    </div>
+  );
+}
+
+/**
  * **Download protein** under a selected feature (items 149, #451, #452): a
  * CDS downloads its own translation; a gene or an mRNA downloads that of the
  * CDS inside it, never of its own span, and says how many when there are
@@ -773,6 +796,11 @@ export function FeatureList({ doc, reader = false }: Props) {
                   {selected && editingFeatureId !== f.id && !doc.isProtein && (
                     <ProteinDownloadAction doc={doc} feature={f} />
                   )}
+                  {selected &&
+                    editingFeatureId !== f.id &&
+                    (doc.isProtein || isCodingFeature(f)) && (
+                      <StructureAction protein={doc.isProtein} />
+                    )}
                   {!reader && selected && renaming !== f.id && editingFeatureId !== f.id && (
                     <div className="feature-item__actions feature-item__actions--wrap">
                       <button

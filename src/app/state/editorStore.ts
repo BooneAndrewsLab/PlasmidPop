@@ -915,6 +915,8 @@ export interface SharedState {
   readonly newDialog: boolean;
   /** Whether the Open from NCBI dialog is up (#65, item 58). */
   readonly ncbiDialog: boolean;
+  /** Whether the Structure panel is up (#363, item 304). */
+  readonly structureDialog: boolean;
   /** Whether the Verify clones dialog is up (#218, item 80). */
   readonly verifyDialog: boolean;
   /** Whether the multiple alignment window, which needs no document, is up (#369, item 129). */
@@ -1162,6 +1164,7 @@ const SHARED_INITIAL: SharedState = {
   comparison: null,
   newDialog: false,
   ncbiDialog: false,
+  structureDialog: false,
   verifyDialog: false,
   msaDialog: false,
   layout: DEFAULT_LAYOUT,
@@ -2649,6 +2652,15 @@ export class EditorStore {
 
   dismissNcbi(): void {
     if (this.shared.ncbiDialog) this.setShared({ ncbiDialog: false });
+  }
+
+  /** Opens the Structure panel; nothing is sent until the user presses Fetch. */
+  requestStructure(): void {
+    if (!this.shared.structureDialog) this.setShared({ structureDialog: true });
+  }
+
+  dismissStructure(): void {
+    if (this.shared.structureDialog) this.setShared({ structureDialog: false });
   }
 
   requestVerifyClones(): void {

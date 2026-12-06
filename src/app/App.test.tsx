@@ -845,6 +845,7 @@ describe('toolbar', () => {
       'New',
       'Open file…',
       'Open from NCBI…',
+      'Protein structure…',
       'Verify clones…',
       'Multiple alignment…',
       'Open example',

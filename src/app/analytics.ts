@@ -402,6 +402,14 @@ export const EVENTS = {
    * `file / open` says its format, as for DNA.
    */
   protein: ['open'],
+  /**
+   * The Structure panel (#363, item 304): `open` is the panel opened from a
+   * CDS or a protein document (named `cds`, `protein` or `menu`), `fetch` a model
+   * shown, and `fetch-failed` one that was not, named by why (`no-model`,
+   * `offline`, `network`, `server`, `bad-answer`, `too-large`). Never the
+   * accession, the sequence or the protein's name.
+   */
+  structure: ['open', 'fetch', 'fetch-failed'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export type EventCategory = keyof typeof EVENTS;

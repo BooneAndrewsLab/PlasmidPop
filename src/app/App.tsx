@@ -12,6 +12,7 @@ import { LinearSequenceView } from './components/LinearSequenceView';
 import { KeyBindingsDialog } from './components/KeyBindings';
 import { MsaWindow } from './components/MsaWindow';
 import { NcbiDialog } from './components/NcbiDialog';
+import { StructureDialog } from './components/StructureDialog';
 import { VerifyClonesDialog } from './components/VerifyClonesDialog';
 import { NewDocumentDialog } from './components/NewDocumentDialog';
 import { PhoneShell } from './components/PhoneShell';
@@ -389,6 +390,7 @@ export function App() {
       <CompareDialog />
       <NewDocumentDialog />
       <NcbiDialog />
+      <StructureDialog />
       <MsaWindow />
       <KeyBindingsDialog />
       <TooltipLayer />

@@ -161,6 +161,15 @@ export function FileMenu({ doc, onOpenFile, onCompare }: Props) {
             Open from NCBI…
           </Item>
           <Item
+            tip="Show the predicted structure of the selected CDS or the open protein, from the AlphaFold DB. Only a UniProt accession is sent, when you press Fetch."
+            onClick={run(() => {
+              analytics.track('structure', 'open', 'menu');
+              editorStore.requestStructure();
+            })}
+          >
+            Protein structure…
+          </Item>
+          <Item
             tip="Check a plate of whole-plasmid sequencing results against the constructs they should be"
             onClick={run(() => {
               editorStore.requestVerifyClones();
