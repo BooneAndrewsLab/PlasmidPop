@@ -121,3 +121,33 @@ In a DNA document's **Translate** tab:
 
 The protein carries the DNA's organism, and a comment saying what it was
 translated from. The DNA is not changed.
+
+## Protein structure
+
+**File ▸ Protein structure…**, or **Structure…** under a selected CDS (or any
+feature of a protein document) in the Features tab, shows the structure the
+AlphaFold DB predicts for the protein, with the residues you selected marked.
+
+1. Select the CDS, or the bases of the codons that interest you (a point
+   mutant's site, say), then open the panel. For a protein document, select
+   the residues. The panel reads the selection as it is when it opens.
+2. The **UniProt accession** is filled in when the feature has a `db_xref`
+   such as `UniProtKB/Swiss-Prot:P69905`; otherwise type one (`P69905`,
+   `A0A024R4E5`). An isoform other than the canonical one is not accepted.
+3. Press **Fetch**. The model is drawn as a cartoon coloured by AlphaFold's
+   confidence (pLDDT): blue is very high, orange very low. Drag to turn it,
+   scroll to zoom.
+
+**What is sent.** Only the accession, to the AlphaFold DB at EBI
+(`alphafold.ebi.ac.uk`), and only when you press Fetch. The sequence never
+leaves your browser, and nothing is looked up from it, so a protein with no
+accession needs one typed. The viewer (3Dmol.js) is loaded when a model is
+shown, so it adds nothing to the page until then; fetching needs a connection.
+
+**Which residues are marked.** Those of the selected codons (read as the
+translation under the CDS reads them, on either strand, across a join or the
+origin), in magenta. They are marked only when the model's sequence is your
+protein: identical, or differing by a few substitutions, which the panel
+names (a point mutant is the case it is for). If the length differs, or the
+protein is not the model's, the panel says so and marks nothing rather than
+mark the wrong residue. Selecting the whole protein marks nothing.

@@ -202,7 +202,7 @@ src/
     abif/       AB1 chromatograms: bases, qualities and the trace
     snapgene/   SnapGene .dna/.rna/.prot reader and writer (packets, XML, its history tree)
     rebase/     Reader for a REBASE withrefm file the user imports
-    ncbi/       Fetching a record by accession (the one third-party request)
+    ncbi/       Fetching a record by accession (one of two third-party requests)
     share/      A document packed into a URL fragment
     fixtures/   Public NCBI records used by round-trip tests
   test/         Vitest setup and shared test helpers
@@ -228,8 +228,9 @@ deflated into the URL fragment — never sent to a server, since a fragment
 does not leave the browser. The app is an installable PWA that works
 offline.
 
-Open from NCBI (`src/io/ncbi/`, `src/app/openFromNcbi.ts`) is the one
-request the editor makes to a third party, and only when the user presses
+Open from NCBI (`src/io/ncbi/`, `src/app/openFromNcbi.ts`) is one of two
+requests the editor makes to a third party (the other is the AlphaFold DB model
+of the Structure panel, `src/structure/`, which is sent a UniProt accession only), and only when the user presses
 Open: E-utilities `efetch` (and, for a gene typed by name, `esearch` and
 `esummary`) answers browsers directly (CORS), and what it is sent is the
 accession numbers, or the gene name and organism as typed, and
@@ -263,6 +264,10 @@ same citation in APA and BibTeX, read from `CITATION.cff`.
 ## Licence
 
 PlasmidPop is released under the [MIT License](LICENSE).
+
+The Structure panel bundles [3Dmol.js](https://github.com/3dmol/3Dmol.js)
+(BSD-3-Clause), loaded only when a model is shown; the models it draws are
+the AlphaFold DB's (CC BY 4.0), fetched on request and not bundled.
 
 The bundled data is not code and comes with its own terms: the curated parts
 from NCBI records, the fluorescent proteins from FPbase under CC BY-SA 4.0,

@@ -23,7 +23,7 @@ Step-by-step exercises in cloning and sequence analysis, with sample files to do
 13. [History](13-history.md): what a product was made from, the list of changes, jumping between them, naming a state as a version, opening or comparing one, what one step changed, and keeping it across reloads
 14. [Keyboard shortcuts](14-shortcuts.md), and putting an action on another key
 15. [Sequencing reads](15-reads.md): AB1 and FASTQ files, qualities and traces, export as FASTQ
-16. [Proteins](16-proteins.md): protein FASTA and GenPept, Open as protein, weight, pI and extinction coefficient, back-translation
+16. [Proteins](16-proteins.md): protein FASTA and GenPept, Open as protein, weight, pI and extinction coefficient, back-translation, the predicted 3D structure from the AlphaFold DB
 17. [CRISPR guides](17-crispr.md): the slim tab and the CRISPR workspace; guide sites for SpCas9, SaCas9, Cas12a or a custom PAM, off-targets in the open documents, flags, base-editing windows, pegRNAs, paired nickases, cloning oligos
 18. [Validation](18-validation.md): what is cross-checked against which independent oracle and with which version, the number of cases, the known differences, and the latest mutation score, all generated from the committed data when the app is built
 19. [Frequently asked questions](19-faq.md): is it a free alternative to SnapGene, editing GenBank in the browser, accounts, open source, what leaves your computer, offline use, moving over from Benchling

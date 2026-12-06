@@ -37,8 +37,10 @@ server round-trip.
   handle (item 24).
 - **Backend: none.** A static site on GitHub Pages, and it stays one. Auth,
   sync and team libraries are dropped, not deferred. Sharing is a link that
-  carries the document in its URL fragment (item 11). The one third-party
-  host is NCBI: only the accessions typed, or a gene name and organism as
+  carries the document in its URL fragment (item 11). The third-party hosts
+  are EBI and NCBI. EBI's AlphaFold DB gets a UniProt accession only (typed,
+  or from a `db_xref`), never sequence content (#363, item 304). At NCBI,
+  only the accessions typed, or a gene name and organism as
   typed into the gene box (#299), go to E-utilities; a pair's two primer
   sequences, plus the template's NCBI accession and organism when it has
   them, go to Primer-BLAST only in a link the user opens (#298).

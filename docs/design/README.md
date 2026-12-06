@@ -397,3 +397,5 @@ the Bench, item 49). The rest stand.
 165. [Closing tabs in bulk: a context menu and a menu at the strip's end, a question only for unsent edits](165-close-tabs-menu.md)
 
 166. [Tags, selection and bulk actions in Browse all files: several tags per document, Dexie 17 (a development build's folders become tags), Undo like Remove, carried by backups; range select, ZIP of a selection, capped open in tabs; group actions and filters](166-tags.md)
+
+167. [Protein structure: the AlphaFold DB model of a CDS or protein by UniProt accession (EBI, accession only), drawn by a lazily loaded 3Dmol.js, selected residues marked only when the model matches the protein](304-protein-structure.md)
