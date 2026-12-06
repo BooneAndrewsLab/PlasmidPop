@@ -11,10 +11,12 @@ import { StructureDialog } from './StructureDialog';
 const viewer = vi.hoisted(() => ({
   show: vi.fn(),
   highlight: vi.fn(),
+  fit: vi.fn(),
   resize: vi.fn(),
   dispose: vi.fn(),
 }));
 vi.mock('@/structure/viewer', () => ({
+  HIGHLIGHT_COLOUR: '#e6007e',
   createStructureViewer: () => Promise.resolve(viewer),
 }));
 
@@ -67,11 +69,15 @@ describe('StructureDialog', () => {
     });
   });
 
-  it('sends nothing until Fetch, prefills the accession and marks the selection', async () => {
+  it('with a db_xref accession searches nothing on open, sends nothing until Fetch, and marks the selection', async () => {
     const fetchMock = stubFetch('MKG');
     render(<StructureDialog />);
     expect(screen.getByLabelText('UniProt accession')).toHaveValue('P69905');
+    expect(screen.getByLabelText('UniProt accession')).toHaveFocus();
+    // An accession is nothing to search for: no list, no request.
+    await new Promise((r) => setTimeout(r, 100));
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('listbox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
     await waitFor(() => {
       expect(viewer.highlight).toHaveBeenCalledWith([2]);
@@ -81,6 +87,57 @@ describe('StructureDialog', () => {
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls).toEqual(['https://alphafold.ebi.ac.uk/api/prediction/P69905', PDB]);
     expect(screen.getByText(/The protein is the model’s sequence/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /3D model AF-P69905-F1/ })).toBeInTheDocument();
+  });
+
+  it('frames the model again on Reset view, and hides and shows the marks without reframing', async () => {
+    stubFetch('MKG');
+    render(<StructureDialog />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenCalledWith([2]);
+    });
+    expect(screen.getByText('Selected residues')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
+    expect(viewer.fit).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide marks' }));
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([]);
+    });
+    expect(screen.queryByText('Selected residues')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show marks' }));
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([2]);
+    });
+    // The model was shown once: the marks changed, the view did not.
+    expect(viewer.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what is sent behind a disclosure that Escape closes before the panel', () => {
+    render(<StructureDialog />);
+    const note = screen.getByText(/Only the accession is sent to the AlphaFold DB/);
+    expect(note.closest('#structure-privacy')).not.toBeVisible();
+    const toggle = screen.getByRole('button', { name: 'What is sent' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(note.closest('#structure-privacy')).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(editorStore.getState().structureDialog).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(editorStore.getState().structureDialog).toBe(false);
+  });
+
+  it('gives the focus back to what opened it', () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const { unmount } = render(<StructureDialog />);
+    expect(screen.getByLabelText('UniProt accession')).toHaveFocus();
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
   });
 
   it('says a different protein is different and highlights nothing', async () => {
@@ -151,8 +208,8 @@ describe('StructureDialog lookup', () => {
     });
   });
 
-  it('sends nothing on open, fills the box on Look up and does not press Fetch', async () => {
-    const fetchMock = vi.fn(() =>
+  it('fills the box on Look up, by the protein_id, and does not press Fetch', async () => {
+    const fetchMock = vi.fn((_url: string) =>
       Promise.resolve(
         new Response(
           JSON.stringify({
@@ -169,16 +226,21 @@ describe('StructureDialog lookup', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     render(<StructureDialog />);
-    expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByLabelText('UniProt accession')).toHaveValue('hba');
+    // The name search of the opening panel is not the lookup: let it finish.
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    const urls = (): string[] => fetchMock.mock.calls.map((c) => decodeURIComponent(c[0]));
+    expect(urls().some((u) => u.includes('NP_000198'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
     await waitFor(() => {
       expect(screen.getByLabelText('UniProt accession')).toHaveValue('P69905');
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toMatch(
-      /^https:\/\/rest\.uniprot\.org\//,
-    );
+    const lookups = urls().filter((u) => u.includes('NP_000198'));
+    expect(lookups).toHaveLength(1);
+    expect(lookups[0]).toMatch(/^https:\/\/rest\.uniprot\.org\//);
+    expect(urls().every((u) => !u.includes('alphafold'))).toBe(true);
   });
 
   it('fills nothing when the sequence does not match', async () => {
@@ -282,20 +344,26 @@ describe('StructureDialog autocomplete', () => {
     return fetchMock;
   }
 
-  it('prefills the gene name, sends nothing until the box is focused, then lists', async () => {
+  it('searches the prefilled gene name as the panel opens, the box focused, and lists', async () => {
     const fetchMock = stubSearch();
     render(<StructureDialog />);
     const box = screen.getByLabelText('UniProt accession');
     expect(box).toHaveValue('HBA1');
-    await new Promise((r) => setTimeout(r, 600));
-    expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.focus(box);
-    const options = await screen.findAllByRole('option', {}, { timeout: 3000 });
+    expect(box).toHaveFocus();
+    // No click, no keystroke, and no wait for the typing pause.
+    const options = await screen.findAllByRole('option', {}, { timeout: 300 });
+    expect(box).toHaveAttribute('aria-expanded', 'true');
     // The exact-length query, then the plain one: both for one search.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const url = decodeURIComponent(String((fetchMock.mock.calls[0] as unknown[])[0]));
     expect(url).toContain('gene:HBA1*');
     expect(url).not.toContain('Homo');
+    // Only UniProt was asked, and no sequence went with the name.
+    for (const call of fetchMock.mock.calls) {
+      const sent = decodeURIComponent(String((call as unknown[])[0]));
+      expect(sent).toMatch(/^https:\/\/rest\.uniprot\.org\//);
+      expect(sent).not.toContain('MKG');
+    }
     // The record's organism ranks its entry first; same length is said.
     expect(options[0]).toHaveTextContent('P69905');
     expect(options[0]).toHaveTextContent('same length as this CDS');
@@ -305,7 +373,6 @@ describe('StructureDialog autocomplete', () => {
     const fetchMock = stubSearch();
     render(<StructureDialog />);
     const box = screen.getByLabelText('UniProt accession');
-    fireEvent.focus(box);
     await screen.findAllByRole('option', {}, { timeout: 3000 });
     fireEvent.keyDown(box, { key: 'ArrowDown' });
     expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
@@ -321,7 +388,6 @@ describe('StructureDialog autocomplete', () => {
     stubSearch();
     render(<StructureDialog />);
     const box = screen.getByLabelText('UniProt accession');
-    fireEvent.focus(box);
     await screen.findAllByRole('option', {}, { timeout: 3000 });
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
@@ -337,31 +403,35 @@ describe('StructureDialog autocomplete', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<StructureDialog />);
     const box = screen.getByLabelText('UniProt accession');
+    // The search of the opening panel, which the first keystroke aborts.
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
     fireEvent.change(box, { target: { value: 'he' } });
+    expect(signals[0]?.aborted).toBe(true);
     await new Promise((r) => setTimeout(r, 600));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     fireEvent.change(box, { target: { value: 'hemo' } });
-    await waitFor(
-      () => {
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-      },
-      { timeout: 3000 },
-    );
-    fireEvent.change(box, { target: { value: 'hemog' } });
     await waitFor(
       () => {
         expect(fetchMock).toHaveBeenCalledTimes(2);
       },
       { timeout: 3000 },
     );
-    expect(signals[0]?.aborted).toBe(true);
-    expect(signals[1]?.aborted).toBe(false);
+    fireEvent.change(box, { target: { value: 'hemog' } });
+    await waitFor(
+      () => {
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+      },
+      { timeout: 3000 },
+    );
+    expect(signals[1]?.aborted).toBe(true);
+    expect(signals[2]?.aborted).toBe(false);
   });
 
   it('lets the user clear the organism ranking', async () => {
     stubSearch();
     render(<StructureDialog />);
-    fireEvent.focus(screen.getByLabelText('UniProt accession'));
     await screen.findAllByRole('option', {}, { timeout: 3000 });
     fireEvent.click(screen.getByRole('checkbox', { name: /Homo sapiens first/ }));
     expect(screen.getAllByRole('option')[0]).toHaveTextContent('P00001');

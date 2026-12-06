@@ -243,7 +243,7 @@ function StructureAction({ protein }: { readonly protein: boolean }) {
       <button
         type="button"
         className="button button--quiet button--small"
-        data-tip="Show the predicted structure of this protein from the AlphaFold DB, with the selected residues marked. Only a UniProt accession is sent, and only when you press Fetch."
+        data-tip="Show the predicted structure of this protein from the AlphaFold DB, with the selected residues marked. The feature’s name goes to UniProt to list entries; the AlphaFold DB gets only the accession, when you press Fetch. Never the sequence."
         onClick={() => {
           analytics.track('structure', 'open', protein ? 'protein' : 'cds');
           editorStore.requestStructure();

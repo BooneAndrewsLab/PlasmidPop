@@ -9,17 +9,19 @@ residues of the selection.
 
 ## Decisions
 
-- **What leaves the browser: a UniProt accession, nothing else.** Typed by
-  the user, or read from a `db_xref` (`UniProtKB/Swiss-Prot:` or
-  `UniProtKB/TrEMBL:`) on the selected feature (for a protein document, on
-  the selected feature, else the first one that has one). No sequence, no
-  lookup from a sequence, so no UniProt search either. Requests carry no
-  cookies and no referrer (`alphafold.ts`). Opening the panel sends nothing;
-  Fetch does. This makes EBI the second third-party host beside NCBI;
-  CLAUDE.md's Backend bullet and the CSP (`connect-src`, item 163) say so.
+- **What leaves the browser for the model: a UniProt accession, nothing
+  else.** Typed by the user, or read from a `db_xref` (`UniProtKB/Swiss-Prot:`
+  or `UniProtKB/TrEMBL:`) on the selected feature (for a protein document, on
+  the selected feature, else the first one that has one). No sequence, and no
+  lookup from a sequence. Requests carry no cookies and no referrer
+  (`alphafold.ts`). The AlphaFold DB is asked only on Fetch. This makes EBI
+  the second third-party host beside NCBI; CLAUDE.md's Backend bullet and the
+  CSP (`connect-src`, item 163) say so. (Stage 1 also promised that opening
+  the panel sends nothing at all; that held until 2026-12-05, see "Search on
+  open" below: the feature's own name now goes to UniProt as the panel opens.)
 - **Looking the accession up (#504).** An explicit **Look up** button, not a
-  lookup on open: opening the panel still sends nothing, so the promise above
-  stands, and a user who has typed an accession is never searched for. Look up
+  lookup on open: the `/protein_id` and the organism never go out unasked, and
+  a user who has typed an accession is never searched for. Look up
   asks `https://rest.uniprot.org/uniprotkb/search` (checked 2026-12-05,
   `Access-Control-Allow-Origin: *`; `fields=accession,sequence,reviewed`) first
   by the CDS's `/protein_id` (version dropped: `xref:refseq-ID OR xref:embl-ID`;
@@ -54,11 +56,9 @@ residues of the selection.
   `(text) AND length:[L TO L]` and, when that fills fewer than eight rows, the
   plain query too, merged without duplicates (two requests per search, both
   carrying only the typed words and a number). The organism is never sent; a
-  checkbox the user can clear turns its boost off. The list is in the flow, at
-  most eight rows. The dialog has one fixed size (90vw to 72rem by 85vh to
-  60rem, flex column, the 3D area taking the rest), the list is an overlay
-  under the box with its own single scrollbar, and the message lines reserve
-  their space, so nothing moves when the list opens or closes. Ranking adds
+  checkbox the user can clear turns its boost off. The list is an overlay
+  under the box, about eight rows, with its own single scrollbar (the layout
+  is in "Layout" below), so nothing moves when it opens or closes. Ranking adds
   a name match (gene equal to the typed word, a protein-name word equal to it,
   or the `/product` phrase in the name) below length, since many unrelated
   proteins share 396 residues and `tet*` also matches tetrakisphosphate. The
@@ -66,15 +66,52 @@ residues of the selection.
   synthetic construct. Checked in a browser: the `tet` gene of a 396-residue
   CDS lists P02981 first, the dialog height is identical before and after
   the list opens, and the dialog itself does not scroll.
-  **Prefill: option (a).** With no `db_xref`, the box starts with the feature's
-  own name (`/gene`, else `/product`, else its name; `searchText` in
-  `target.ts`), but the first search waits for a focus or an edit
-  (`armed`): opening the panel still sends nothing, so the stage-1 promise
-  holds, while the user's record text goes out only after they engage with the
-  box, as gene text goes to NCBI only when typed. Searching on open was
-  rejected because it would break that promise for every opening of the panel.
+  **Prefill.** With no `db_xref`, the box starts with the feature's own name
+  (`/gene`, else `/product`, else its name; `searchText` in `target.ts`).
   The explicit Look up button (above) remains for the `/protein_id` path.
   Analytics: `structure / suggest`, outcome only (`found`, `none`, `failed`).
+- **Search on open (user decision, 2026-12-05).** The prefilled name is
+  searched as the panel opens: no click, no keystroke and no debounce for
+  that first search, the box focused so the arrow keys and Enter work on the
+  list at once. The first version (option (a)) made the first search wait for
+  a focus or an edit, to keep the stage-1 promise that opening sends nothing;
+  the user asked for the list without the click ("can the autocomplete run
+  immediately without clicking in the input?") and decided that sending the
+  feature's own name on open is fine. What goes out on open is what a click
+  sent before: the name in the box and, while it is unedited, the feature's
+  `/product`, with the protein's length as a number; never the sequence, and
+  never the organism, which still only ranks in the browser. Nothing is sent
+  on open when the feature has a `db_xref` accession (an accession is nothing
+  to search for: the box shows it and Fetch is the next step), when the name
+  is under three characters, or when nothing is selected. It stays abortable
+  (the first keystroke aborts it) and later searches stay debounced. Fetch
+  stays a press and the post-fetch `matchModel` check is unchanged. The
+  guide, FAQ, README, SECURITY.md, `llms.txt` and CLAUDE.md say so; no
+  analytics event changed (`suggest` now also counts the search on open).
+- **Layout (2026-12-05, after a screenshot from the user).** The first dialog
+  gave most of its fixed size to the controls and a paragraph of grey text,
+  and squeezed the 3D view, the point of the panel, into what was left. Now a
+  grid of four rows in one fixed size (up to 84rem by 64rem, the window less
+  its 16 px margin; never under 26rem tall, so a short window scrolls the
+  backdrop, the one scrollbar): a head (title, what is selected, **What is
+  sent**, Close), one line of controls (box, Fetch, Look up, the organism
+  checkbox), a status strip, and the view, which takes the rest (868 of
+  1015 px in a 1920x1047 window, 621 of 768 at 1280x800). Nothing moves: the
+  list and the What-is-sent note are overlays, the view's box is there before
+  a model is, and the status strip keeps two lines (four under 600 px) and
+  shows one message at a time, in this order: not an accession, a Fetch
+  error, a Look up answer, searching, a search error, what the model is and
+  how it matches, else what to do next. The paragraph of what is sent is
+  behind the **What is sent** button (`aria-expanded`, Escape closes it
+  before the panel; it is still the dialog's `aria-describedby`). The legend
+  and two view buttons (**Reset view**, **Hide marks**/**Show marks**) lie
+  over the view's corners. Under 600 px the controls stack above the view,
+  which keeps about two thirds of the height (498 of 764 px at 390x780).
+  Closing gives the focus back to what opened the panel.
+- **Framing.** 3Dmol's `zoomTo` fits the model to the view's height, so in a
+  box taller than wide the sides were cropped (seen at 390 px); `viewer.ts`
+  steps back by the aspect ratio there, and follows its box with a
+  `ResizeObserver`. Hiding the marks restyles without reframing.
 - **Accession syntax** is UniProt's documented pattern (`accession.ts`). A
   canonical `-1` isoform suffix is dropped; any other isoform is refused,
   because the AlphaFold DB models the canonical sequence only and would be

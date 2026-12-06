@@ -161,7 +161,7 @@ export function FileMenu({ doc, onOpenFile, onCompare }: Props) {
             Open from NCBI…
           </Item>
           <Item
-            tip="Show the predicted structure of the selected CDS or the open protein, from the AlphaFold DB. Only a UniProt accession is sent, when you press Fetch."
+            tip="Show the predicted structure of the selected CDS or the open protein, from the AlphaFold DB. The feature’s name goes to UniProt to list entries; the AlphaFold DB gets only the accession, when you press Fetch."
             onClick={run(() => {
               analytics.track('structure', 'open', 'menu');
               editorStore.requestStructure();

@@ -2654,7 +2654,7 @@ export class EditorStore {
     if (this.shared.ncbiDialog) this.setShared({ ncbiDialog: false });
   }
 
-  /** Opens the Structure panel; nothing is sent until the user presses Fetch. */
+  /** Opens the Structure panel, which searches UniProt for the feature's name (item 304). */
   requestStructure(): void {
     if (!this.shared.structureDialog) this.setShared({ structureDialog: true });
   }

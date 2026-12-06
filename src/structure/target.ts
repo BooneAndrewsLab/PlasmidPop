@@ -31,8 +31,8 @@ export interface StructureTarget {
   readonly hints: LookupHints;
   /**
    * The feature's own name for the autocomplete box (its `/gene`, else
-   * `/product`, else its name), or `null`. Prefilled, not searched: the first
-   * search waits for the user to focus or edit the box (#504).
+   * `/product`, else its name), or `null`. Prefilled, and searched as the
+   * panel opens (#504; user decision 2026-12-05, item 304).
    */
   readonly searchText: string | null;
   /** The feature's `/product`, searched along with the name while the box is unedited. */

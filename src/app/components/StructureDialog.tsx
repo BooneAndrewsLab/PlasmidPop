@@ -25,7 +25,7 @@ import {
 } from '@/structure/lookup';
 import { type ModelMatch, matchModel, toModelResidues } from '@/structure/residues';
 import { type StructureTarget, structureTarget } from '@/structure/target';
-import { type StructureViewer, createStructureViewer } from '@/structure/viewer';
+import { HIGHLIGHT_COLOUR, type StructureViewer, createStructureViewer } from '@/structure/viewer';
 
 import { analytics } from '../analytics';
 import { editorStore } from '../state/editorStore';
@@ -35,7 +35,8 @@ import { useEditorState } from '../state/useEditorStore';
  * Protein structure (#363, item 304): the AlphaFold DB model of the selected
  * CDS or of a protein document, from a UniProt accession typed or read from
  * a `db_xref`, drawn by 3Dmol.js with the selected residues marked. Only the
- * accession is sent, to EBI, and only when Fetch is pressed.
+ * accession is sent to EBI, and only when Fetch is pressed; the feature's own
+ * name goes to UniProt for the list of entries as the panel opens.
  */
 export function StructureDialog() {
   const { structureDialog } = useEditorState();
@@ -51,9 +52,6 @@ function StructurePanel() {
     [doc, selection, selectedFeatureId],
   );
   const [typed, setTyped] = useState(target?.accession ?? target?.searchText ?? '');
-  // The first name search waits for the user: a prefilled name is only text
-  // in the box until they focus or edit it.
-  const [armed, setArmed] = useState(false);
   const [organismFirst, setOrganismFirst] = useState(true);
   const [busy, setBusy] = useState(false);
   const [looking, setLooking] = useState(false);
@@ -64,7 +62,15 @@ function StructurePanel() {
     readonly match: ModelMatch;
     readonly pdb: string;
   } | null>(null);
+  const [showMarks, setShowMarks] = useState(true);
+  const [sentOpen, setSentOpen] = useState(false);
+  const sentOpenNow = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const shown = useRef<string | null>(null);
+  // The search of the prefilled name as the panel opens does not wait.
+  const opening = useRef(true);
   const viewer = useRef<StructureViewer | null>(null);
   const abort = useRef<AbortController | null>(null);
   const lookAbort = useRef<AbortController | null>(null);
@@ -82,13 +88,31 @@ function StructurePanel() {
     editorStore.dismissStructure();
   };
 
+  const setSent = (open: boolean): void => {
+    sentOpenNow.current = open;
+    setSentOpen(open);
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') editorStore.dismissStructure();
+      if (e.key !== 'Escape') return;
+      // The note of what is sent closes first, the panel on the next press.
+      if (sentOpenNow.current) setSent(false);
+      else editorStore.dismissStructure();
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  // The box takes the focus, so the arrow keys and Enter work on the list
+  // that opens by itself; closing gives the focus back to what opened us.
+  useEffect(() => {
+    const opener = document.activeElement;
+    (input.current ?? closeButton.current)?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
 
@@ -103,8 +127,8 @@ function StructurePanel() {
     [],
   );
 
-  // The canvas is on screen once a model is loaded, so the viewer is made
-  // (and its chunk fetched) then, not before: 3Dmol sizes itself to the box.
+  // The viewer is made (and its chunk fetched) when a model is loaded, not
+  // before; its box is laid out from the start, so 3Dmol sizes itself to it.
   const marked = useMemo(
     () =>
       loaded === null || target === null ? [] : toModelResidues(loaded.match, target.residues),
@@ -118,8 +142,12 @@ function StructurePanel() {
       try {
         viewer.current ??= await createStructureViewer(container);
         if (!run.live) return;
-        viewer.current.show(loaded.pdb);
-        viewer.current.highlight(marked);
+        // Showing a model frames it; hiding or showing the marks must not.
+        if (shown.current !== loaded.pdb) {
+          viewer.current.show(loaded.pdb);
+          shown.current = loaded.pdb;
+        }
+        viewer.current.highlight(showMarks ? marked : []);
       } catch {
         if (run.live) setError('The 3D viewer could not start (is WebGL available?).');
       }
@@ -127,7 +155,7 @@ function StructurePanel() {
     return () => {
       run.live = false;
     };
-  }, [loaded, marked]);
+  }, [loaded, marked, showMarks]);
 
   const model = loaded?.model ?? null;
   const match = loaded?.match ?? null;
@@ -146,6 +174,8 @@ function StructurePanel() {
       const matched = matchModel(target.protein, found);
       if (controller.signal.aborted) return;
       setLoaded({ model: found, match: matched, pdb });
+      setShowMarks(true);
+      setLookupNote(null);
       analytics.track('structure', 'fetch');
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
@@ -157,11 +187,11 @@ function StructurePanel() {
     }
   };
 
-  // As the user types a gene or protein name: after a pause, and from three
-  // characters, the typed words (nothing else) go to UniProt for the list. A
-  // typed accession, a shorter text and an unchanged query send nothing; a
-  // newer keystroke aborts the search under way. Opening the panel sends
-  // nothing, as `typed` is only a prefill then.
+  // The name in the box, from three characters, goes to UniProt for the list
+  // (the words, nothing else): at once for the name the panel opens with
+  // (user decision 2026-12-05, item 304), after a pause as the user types. An
+  // accession (typed, or from a db_xref), a shorter text and an unchanged
+  // query send nothing; a newer keystroke aborts the search under way.
   const suggestKey = suggestQuery(typed);
   const proteinLength = target?.protein.length ?? 0;
   const recordOrganism = target?.hints.organism ?? null;
@@ -171,44 +201,49 @@ function StructurePanel() {
       suggestAbort.current?.abort();
       return;
     }
-    if (!armed || suggestions?.query === suggestKey) return;
-    const timer = setTimeout(() => {
-      suggestAbort.current?.abort();
-      const mine = new AbortController();
-      suggestAbort.current = mine;
-      setSearching(true);
-      setSuggestError(null);
-      suggestAccessions(typed, {
-        signal: mine.signal,
-        ...(proteinLength > 0 ? { length: proteinLength } : {}),
-        alsoText: typed === target?.searchText ? (target.product ?? null) : null,
-      })
-        .then((found) => {
-          if (suggestAbort.current !== mine) return;
-          analytics.track('structure', 'suggest', found.length > 0 ? 'found' : 'none');
-          setSuggestions({ query: suggestKey, items: found });
-          setActive(found.length > 0 ? 0 : -1);
-          setListOpen(true);
+    if (suggestions?.query === suggestKey) return;
+    const timer = setTimeout(
+      () => {
+        opening.current = false;
+        suggestAbort.current?.abort();
+        const mine = new AbortController();
+        suggestAbort.current = mine;
+        setSearching(true);
+        setSuggestError(null);
+        suggestAccessions(typed, {
+          signal: mine.signal,
+          ...(proteinLength > 0 ? { length: proteinLength } : {}),
+          alsoText: typed === target?.searchText ? (target.product ?? null) : null,
         })
-        .catch((e: unknown) => {
-          if (e instanceof DOMException && e.name === 'AbortError') return;
-          if (suggestAbort.current !== mine) return;
-          analytics.track('structure', 'suggest', 'failed');
-          setSuggestError(
-            e instanceof StructureError ? e.message : 'UniProt could not be searched.',
-          );
-        })
-        .finally(() => {
-          if (suggestAbort.current === mine) {
-            suggestAbort.current = null;
-            setSearching(false);
-          }
-        });
-    }, SUGGEST_DEBOUNCE_MS);
+          .then((found) => {
+            if (suggestAbort.current !== mine) return;
+            analytics.track('structure', 'suggest', found.length > 0 ? 'found' : 'none');
+            setSuggestions({ query: suggestKey, items: found });
+            setActive(found.length > 0 ? 0 : -1);
+            // Under the box only while the box has the focus.
+            setListOpen(document.activeElement === input.current);
+          })
+          .catch((e: unknown) => {
+            if (e instanceof DOMException && e.name === 'AbortError') return;
+            if (suggestAbort.current !== mine) return;
+            analytics.track('structure', 'suggest', 'failed');
+            setSuggestError(
+              e instanceof StructureError ? e.message : 'UniProt could not be searched.',
+            );
+          })
+          .finally(() => {
+            if (suggestAbort.current === mine) {
+              suggestAbort.current = null;
+              setSearching(false);
+            }
+          });
+      },
+      opening.current ? 0 : SUGGEST_DEBOUNCE_MS,
+    );
     return () => {
       clearTimeout(timer);
     };
-  }, [armed, suggestKey, typed, suggestions?.query, proteinLength, target]);
+  }, [suggestKey, typed, suggestions?.query, proteinLength, target]);
 
   const items = useMemo(
     () =>
@@ -254,7 +289,7 @@ function StructurePanel() {
     (target.hints.proteinId !== null ||
       (target.hints.gene !== null && target.hints.organism !== null));
 
-  // Only on the button: opening the panel sends nothing. Fills the box,
+  // Only on the button: the protein_id and organism never go out unasked. Fills the box,
   // never presses Fetch.
   const lookUp = async (): Promise<void> => {
     if (target === null || looking) return;
@@ -287,151 +322,145 @@ function StructurePanel() {
     }
   };
 
+  const invalid = typed.trim() !== '' && accession === null && suggestKey === null;
+
   return (
-    <div className="dialog-backdrop">
+    <div className="dialog-backdrop dialog-backdrop--structure">
       <div
-        className="dialog dialog--wide structure"
+        className="dialog structure"
         role="dialog"
         aria-modal="true"
         aria-labelledby="structure-title"
-        aria-describedby="structure-privacy"
+        aria-describedby={target === null ? undefined : 'structure-privacy'}
       >
-        <h2 id="structure-title" className="dialog__title">
-          Protein structure
-        </h2>
+        <div className="structure__head">
+          <h2 id="structure-title" className="dialog__title structure__title">
+            Protein structure
+          </h2>
+          {target !== null && (
+            <p className="structure__target">
+              {target.label}: {String(target.protein.length)} residues
+              {target.residues.length > 0 &&
+                `, residues ${describeResidues(target.residues)} selected`}
+            </p>
+          )}
+          <div className="structure__head-actions">
+            {target !== null && (
+              <button
+                type="button"
+                className="button button--quiet button--small"
+                aria-expanded={sentOpen}
+                aria-controls="structure-privacy"
+                onClick={() => {
+                  setSent(!sentOpen);
+                }}
+              >
+                What is sent
+              </button>
+            )}
+            <button
+              ref={closeButton}
+              type="button"
+              className="button button--small"
+              onClick={close}
+            >
+              Close
+            </button>
+          </div>
+        </div>
         {target === null ? (
           <p className="dialog__body">
             Select a CDS, or open a protein, to see its predicted structure.
           </p>
         ) : (
-          <form
-            className="structure__form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void fetchModel();
-            }}
-          >
-            <p className="ncbi-open__status">
-              {target.label}: {String(target.protein.length)} residues
-              {target.residues.length > 0 &&
-                `, residues ${describeResidues(target.residues)} selected`}
-            </p>
-            <label className="panel__field ncbi-open__field ncbi-open__combo">
-              <span>UniProt accession</span>
-              <input
-                className="panel__search"
-                type="text"
-                value={typed}
-                placeholder="P69905"
-                spellCheck={false}
-                autoComplete="off"
-                role="combobox"
-                aria-expanded={listed}
-                aria-controls="structure-suggest-list"
-                aria-autocomplete="list"
-                aria-activedescendant={
-                  listed && active >= 0 ? `structure-suggest-${String(active)}` : undefined
-                }
-                aria-invalid={typed.trim() !== '' && accession === null && suggestKey === null}
-                onChange={(e) => {
-                  setTyped(e.target.value);
-                  setArmed(true);
-                  setListOpen(false);
-                }}
-                onKeyDown={onKey}
-                onFocus={() => {
-                  setArmed(true);
-                  if (suggestions !== null && suggestions.query === suggestKey) setListOpen(true);
-                }}
-                onBlur={() => {
-                  setListOpen(false);
-                }}
-              />
-              {listed && (
-                <ul
-                  id="structure-suggest-list"
-                  className="ncbi-open__list"
-                  role="listbox"
-                  aria-label="Matching UniProt entries"
-                >
-                  {items.map((hit, i) => (
-                    <li
-                      key={hit.accession}
-                      id={`structure-suggest-${String(i)}`}
-                      role="option"
-                      aria-selected={i === active}
-                      className={`ncbi-open__option${i === active ? ' ncbi-open__option--active' : ''}`}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                      }}
-                      onClick={() => {
-                        pick(hit);
-                      }}
-                      onMouseEnter={() => {
-                        setActive(i);
-                      }}
-                    >
-                      <span className="ncbi-open__option-name">
-                        <strong>{hit.accession}</strong>
-                        {hit.proteinName !== '' && ` — ${hit.proteinName}`}
-                      </span>
-                      <span className="ncbi-open__option-meta">
-                        {hit.gene !== '' && `${hit.gene}, `}
-                        {hit.organism} · {String(hit.length)} residues ·{' '}
-                        {hit.reviewed ? 'reviewed' : 'unreviewed'}
-                        {target.protein.length === hit.length && ' · same length as this CDS'}
-                      </span>
-                    </li>
-                  ))}
-                  {items.length === 0 && (
-                    <li className="ncbi-open__option ncbi-open__option-meta" aria-disabled="true">
-                      No matching entry.
-                    </li>
-                  )}
-                </ul>
-              )}
-            </label>
-            <p id="structure-privacy" className="ncbi-open__hint">
-              {target.accession === null
-                ? 'This record names no UniProt accession; type one, or a gene or protein name to pick from a list. '
-                : 'The accession is from the record’s db_xref. '}
-              Only the accession is sent, to the AlphaFold DB (alphafold.ebi.ac.uk), when you press
-              Fetch. As you type a name (three characters or more), the words you typed go to
-              UniProt (rest.uniprot.org) to list matching entries; the sequence never leaves your
-              browser.
-              {canLookUp &&
-                ' Look up sends UniProt only the record’s protein_id, or its gene name and organism, and fills the box only if the sequence there matches.'}
-            </p>
-            {recordOrganism !== null && (
-              <label className="toggle">
-                <input
-                  type="checkbox"
-                  checked={organismFirst}
-                  onChange={(e) => {
-                    setOrganismFirst(e.target.checked);
-                  }}
-                />
-                List entries of {recordOrganism} first (decided in this browser; not sent)
-              </label>
-            )}
-            <div className="structure__messages">
-              {searching && <p className="ncbi-open__status">Looking up…</p>}
-              {suggestError !== null && !searching && (
-                <p className="ncbi-open__status">{suggestError}</p>
-              )}
-              {lookupNote !== null && (
-                <p className="ncbi-open__status" role="status">
-                  {lookupNote}
-                </p>
-              )}
-              {typed.trim() !== '' && accession === null && suggestKey === null && (
-                <p className="ncbi-open__status" role="alert">
-                  That is not a UniProt accession (for example P69905 or A0A024R4E5); type three
-                  characters of a name to search.
-                </p>
-              )}
-            </div>
-            <div className="dialog__actions">
+          <>
+            <form
+              className="structure__form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void fetchModel();
+              }}
+            >
+              <div className="structure__combo ncbi-open__combo">
+                <label className="structure__field">
+                  <span>UniProt accession</span>
+                  <input
+                    ref={input}
+                    className="panel__search"
+                    type="text"
+                    value={typed}
+                    placeholder="P69905, or a gene or protein name"
+                    spellCheck={false}
+                    autoComplete="off"
+                    role="combobox"
+                    aria-expanded={listed}
+                    aria-controls="structure-suggest-list"
+                    aria-autocomplete="list"
+                    aria-activedescendant={
+                      listed && active >= 0 ? `structure-suggest-${String(active)}` : undefined
+                    }
+                    aria-invalid={invalid}
+                    onChange={(e) => {
+                      opening.current = false;
+                      setTyped(e.target.value);
+                      setListOpen(false);
+                      setError(null);
+                      setLookupNote(null);
+                    }}
+                    onKeyDown={onKey}
+                    onFocus={() => {
+                      if (suggestions !== null && suggestions.query === suggestKey)
+                        setListOpen(true);
+                    }}
+                    onBlur={() => {
+                      setListOpen(false);
+                    }}
+                  />
+                </label>
+                {listed && (
+                  <ul
+                    id="structure-suggest-list"
+                    className="ncbi-open__list"
+                    role="listbox"
+                    aria-label="Matching UniProt entries"
+                  >
+                    {items.map((hit, i) => (
+                      <li
+                        key={hit.accession}
+                        id={`structure-suggest-${String(i)}`}
+                        role="option"
+                        aria-selected={i === active}
+                        className={`ncbi-open__option${i === active ? ' ncbi-open__option--active' : ''}`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                        }}
+                        onClick={() => {
+                          pick(hit);
+                        }}
+                        onMouseEnter={() => {
+                          setActive(i);
+                        }}
+                      >
+                        <span className="ncbi-open__option-name">
+                          <strong>{hit.accession}</strong>
+                          {hit.proteinName !== '' && ` — ${hit.proteinName}`}
+                        </span>
+                        <span className="ncbi-open__option-meta">
+                          {hit.gene !== '' && `${hit.gene}, `}
+                          {hit.organism} · {String(hit.length)} residues ·{' '}
+                          {hit.reviewed ? 'reviewed' : 'unreviewed'}
+                          {target.protein.length === hit.length && ' · same length as this CDS'}
+                        </span>
+                      </li>
+                    ))}
+                    {items.length === 0 && (
+                      <li className="ncbi-open__option ncbi-open__option-meta" aria-disabled="true">
+                        No matching entry.
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
               <button
                 type="submit"
                 className="button button--primary"
@@ -451,72 +480,142 @@ function StructurePanel() {
                   {looking ? 'Looking up…' : 'Look up'}
                 </button>
               )}
-              <button type="button" className="button" onClick={close}>
-                Close
-              </button>
+              {recordOrganism !== null && (
+                <label className="toggle structure__organism">
+                  <input
+                    type="checkbox"
+                    checked={organismFirst}
+                    onChange={(e) => {
+                      setOrganismFirst(e.target.checked);
+                    }}
+                  />
+                  <span>
+                    List {recordOrganism} first <small>(ranked in this browser; not sent)</small>
+                  </span>
+                </label>
+              )}
+            </form>
+            {/* One message at a time, in a strip whose space is reserved. */}
+            <div className="structure__status" role="status">
+              {invalid ? (
+                <p role="alert">
+                  That is not a UniProt accession (for example P69905 or A0A024R4E5); type three
+                  characters of a name to search.
+                </p>
+              ) : error !== null ? (
+                <p>{error}</p>
+              ) : lookupNote !== null ? (
+                <p>{lookupNote}</p>
+              ) : searching ? (
+                <p>Searching UniProt…</p>
+              ) : suggestError !== null ? (
+                <p>{suggestError}</p>
+              ) : model !== null && match !== null ? (
+                <p role={match.kind === 'mismatch' ? 'alert' : undefined}>
+                  <strong>{model.entryId}</strong>
+                  {model.description !== null && `: ${model.description}`}
+                  {model.organism !== null && ` (${model.organism})`}. {matchNote(match, target)}
+                </p>
+              ) : (
+                <p>
+                  {target.accession === null
+                    ? 'This record names no UniProt accession: type one, or a gene or protein name to pick from the list, then press Fetch.'
+                    : 'The accession is from the record’s db_xref. Press Fetch to show its model.'}
+                </p>
+              )}
             </div>
-          </form>
-        )}
-        {target === null && (
-          <div className="dialog__actions">
-            <button type="button" className="button" onClick={close}>
-              Close
-            </button>
-          </div>
-        )}
-        <div role="status" className="ncbi-open__status structure__error">
-          {error}
-        </div>
-        {model !== null && match !== null && target !== null && (
-          <div className="structure__result">
-            <p className="ncbi-open__status">
-              {model.entryId}
-              {model.description !== null && `: ${model.description}`}
-              {model.organism !== null && ` (${model.organism})`}
-            </p>
-            <MatchNote match={match} target={target} />
-          </div>
-        )}
-        {model !== null && <div ref={holder} className="structure__canvas" />}
-        {model !== null && (
-          <ul className="structure__legend" aria-label="Colour by pLDDT, the model's confidence">
-            {PLDDT_BANDS.map((band) => (
-              <li key={band.label}>
-                <span className="structure__swatch" style={{ background: band.colour }} />
-                {band.label}
-              </li>
-            ))}
-          </ul>
+            <div className="structure__stage">
+              <div
+                ref={holder}
+                className="structure__canvas"
+                role={model === null ? undefined : 'img'}
+                aria-label={
+                  model === null
+                    ? undefined
+                    : `3D model ${model.entryId}, coloured by confidence. Drag to turn it, scroll to zoom.`
+                }
+              />
+              {model === null ? (
+                <p className="structure__empty">
+                  {busy
+                    ? 'Fetching the model…'
+                    : 'The model is drawn here once you press Fetch. Drag to turn it, scroll to zoom.'}
+                </p>
+              ) : (
+                <>
+                  <div className="structure__tools">
+                    <button
+                      type="button"
+                      className="button button--small"
+                      onClick={() => {
+                        viewer.current?.fit();
+                      }}
+                    >
+                      Reset view
+                    </button>
+                    {marked.length > 0 && (
+                      <button
+                        type="button"
+                        className="button button--small"
+                        onClick={() => {
+                          setShowMarks(!showMarks);
+                        }}
+                      >
+                        {showMarks ? 'Hide marks' : 'Show marks'}
+                      </button>
+                    )}
+                  </div>
+                  <ul
+                    className="structure__legend"
+                    aria-label="Colour by pLDDT, the model's confidence"
+                  >
+                    {PLDDT_BANDS.map((band) => (
+                      <li key={band.label}>
+                        <span className="structure__swatch" style={{ background: band.colour }} />
+                        {band.label}
+                      </li>
+                    ))}
+                    {marked.length > 0 && showMarks && (
+                      <li>
+                        <span
+                          className="structure__swatch"
+                          style={{ background: HIGHLIGHT_COLOUR }}
+                        />
+                        Selected residues
+                      </li>
+                    )}
+                  </ul>
+                </>
+              )}
+            </div>
+            {/* Over the view, not in the flow: opening it moves nothing. */}
+            <div id="structure-privacy" className="structure__sent" hidden={!sentOpen}>
+              <p>
+                {target.accession === null
+                  ? 'This record names no UniProt accession, so the box starts with the feature’s own name (its /gene, else /product, else its name). As the panel opens, that name (with the /product, while the box is unedited) goes to UniProt (rest.uniprot.org) to list matching entries; so do the words you type, from three characters. '
+                  : 'The accession is from the record’s db_xref, so opening the panel sent nothing. As you type a name (three characters or more), the words you typed go to UniProt (rest.uniprot.org) to list matching entries. '}
+                Only the accession is sent to the AlphaFold DB (alphafold.ebi.ac.uk), when you press
+                Fetch. The sequence never leaves your browser, and the organism only ranks the list
+                here.
+                {canLookUp &&
+                  ' Look up sends UniProt only the record’s protein_id, or its gene name and organism, and fills the box only if the sequence there matches.'}
+              </p>
+            </div>
+          </>
         )}
       </div>
     </div>
   );
 }
 
-function MatchNote({
-  match,
-  target,
-}: {
-  readonly match: ModelMatch;
-  readonly target: StructureTarget;
-}) {
-  if (match.kind === 'mismatch') {
-    return (
-      <p className="ncbi-open__status" role="alert">
-        {match.reason}
-      </p>
-    );
-  }
-  return (
-    <>
-      <p className="ncbi-open__status">
-        {match.substitutions.length === 0
-          ? 'The protein is the model’s sequence.'
-          : `The protein differs from the model at residue${match.substitutions.length > 1 ? 's' : ''} ${describeResidues(match.substitutions)}.`}
-        {target.residues.length > 0
-          ? ` Residues ${describeResidues(target.residues)} are marked in magenta.`
-          : ' Select residues, then open this panel again, to mark them.'}
-      </p>
-    </>
-  );
+/** What the comparison of the protein with the model's sequence found. */
+function matchNote(match: ModelMatch, target: StructureTarget): string {
+  if (match.kind === 'mismatch') return match.reason;
+  const same =
+    match.substitutions.length === 0
+      ? 'The protein is the model’s sequence.'
+      : `The protein differs from the model at residue${match.substitutions.length > 1 ? 's' : ''} ${describeResidues(match.substitutions)}.`;
+  return target.residues.length > 0
+    ? `${same} Residues ${describeResidues(target.residues)} are marked in magenta.`
+    : `${same} Select residues, then open this panel again, to mark them.`;
 }

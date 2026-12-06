@@ -39,8 +39,9 @@ server round-trip.
   sync and team libraries are dropped, not deferred. Sharing is a link that
   carries the document in its URL fragment (item 11). The third-party hosts
   are EBI, UniProt and NCBI. EBI's AlphaFold DB gets a UniProt accession only (typed,
-  or from a `db_xref`), and UniProt the words typed in the accession box, or a `/protein_id` or
-  gene and organism on an explicit Look up (never on opening the panel),
+  or from a `db_xref`), and UniProt the words in the accession box (the feature's own
+  name as the Structure panel opens, then what is typed), or a `/protein_id` or
+  gene and organism on an explicit Look up,
   never sequence content (#363, #504, item 304). At NCBI,
   only the accessions typed, or a gene name and organism as
   typed into the gene box (#299), go to E-utilities; a pair's two primer
