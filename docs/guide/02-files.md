@@ -967,6 +967,11 @@ translations, see [Translation](09-translate.md).
 
 ## Local storage and recent files
 
+(The Structure panel also keeps the AlphaFold models you fetch there, so they
+open offline; they are public data, not documents, not in a backup, and
+**Clear cached models** in the Storage and backup panel removes them. See
+[Proteins](16-proteins.md).)
+
 Every open document is written to the browser's storage (IndexedDB) half a
 second after each change (a little later while you are scrolling or typing),
 when you close its tab, and again when you leave the page, so a closed tab

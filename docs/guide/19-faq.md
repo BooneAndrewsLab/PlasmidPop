@@ -26,7 +26,7 @@ No. Files you open stay on your computer and all analysis runs in your browser. 
 
 ## Does it work offline?
 
-Yes, once the page has loaded. PlasmidPop is an installable web app, and opening an NCBI record or fetching a protein structure are the only things that need a connection.
+Yes, once the page has loaded. PlasmidPop is an installable web app, and opening an NCBI record or fetching a protein structure are the only things that need a connection. A protein structure you have fetched before is kept in the browser and opens offline.
 
 ## Can I move my sequences over from Benchling?
 

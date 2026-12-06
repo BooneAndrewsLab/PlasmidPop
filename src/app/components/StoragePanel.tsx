@@ -5,9 +5,11 @@ import {
   type DocumentSummary,
   BACKUP_NUDGE_DAYS,
   backupStatus,
+  clearStructureCache,
   lastBackupAt,
   mayBeDroppedAfterAWeek,
   persistenceSentence,
+  structureCacheStats,
 } from '@/storage';
 
 import { backUpAll, pickBackupAndRestore } from '../backup';
@@ -50,6 +52,38 @@ function usePersisted(refreshKey: unknown): boolean | null {
   return persisted;
 }
 
+const mb = (bytes: number): string =>
+  bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+/** The AlphaFold models kept for offline use (#502), read when the panel opens and after a clear. */
+function useStructureCache(): {
+  readonly models: number;
+  readonly bytes: number;
+  readonly clear: () => void;
+} {
+  const [stats, setStats] = useState({ models: 0, bytes: 0 });
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void structureCacheStats().then((s) => {
+      if (live) setStats(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return {
+    ...stats,
+    clear: () => {
+      void clearStructureCache().then(() => {
+        setVersion((v) => v + 1);
+      });
+    },
+  };
+}
+
 function installed(): boolean {
   const nav = navigator as { standalone?: boolean };
   try {
@@ -72,6 +106,7 @@ export function StoragePanel({ documents, onChanged }: Props) {
     documents.map((d) => d.updatedAt),
     lastBackupAt(),
   );
+  const cache = useStructureCache();
   const webkit = mayBeDroppedAfterAWeek({
     userAgent: navigator.userAgent,
     standalone: installed(),
@@ -96,6 +131,20 @@ export function StoragePanel({ documents, onChanged }: Props) {
             status.lastBackupAt !== null &&
             ` ${status.unbackedUp.toLocaleString()} changed since.`}
         </li>
+        {cache.models > 0 && (
+          <li>
+            {cache.models.toLocaleString()} protein {cache.models === 1 ? 'model' : 'models'} (
+            {mb(cache.bytes)}) from the AlphaFold DB {cache.models === 1 ? 'is' : 'are'} kept in
+            this browser so they open offline. They are public data, not in a backup.{' '}
+            <button
+              type="button"
+              className="button button--quiet button--small"
+              onClick={cache.clear}
+            >
+              Clear cached models
+            </button>
+          </li>
+        )}
         {status.nudge && (
           <li role="alert">
             Changes from more than {BACKUP_NUDGE_DAYS} days ago are not in any backup. Back up now,

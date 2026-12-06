@@ -170,17 +170,45 @@ residues of the selection.
   the numbering. If the selection is the whole protein, nothing is marked,
   since marking everything says nothing.
 - **Analytics** (item 38): `structure / open` (named `cds`, `protein` or
-  `menu`), `fetch`, and `fetch-failed` (named by the failure kind), and `lookup` (named `found`, `none` or `failed`). Never the
+  `menu`), `fetch`, `cached` (#502), and `fetch-failed` (named by the failure kind), and `lookup` (named `found`, `none` or `failed`). Never the
   accession, a sequence or a protein name.
 - **Where it lives**: a Structure… button under a selected CDS (or any
   feature of a protein document) in the feature list, and File ▸ Protein
   structure…. The panel is modal and reads the selection as it was when it
   opened; select residues, then open it.
 
-## Not done here
+## Model cache (#502)
 
-- Caching fetched models in IndexedDB for offline use: it needs a new Dexie
-  version, and the backup and migration tests that go with one, so it is its
-  own issue.
+A model seen once opens again with no request, offline too.
+
+- **Where**: Dexie version 18 adds `structureCache` (`id, accession,
+lastUsedAt`), a new table with no upgrade step. `src/storage/structureCache.ts`
+  holds it. A row is one model version, `accession|entryId`, with the parsed
+  prediction record (the fields `parsePrediction` returns, not the raw JSON,
+  which holds far more than the app uses) and the PDB text. A cached `pdbUrl`
+  is checked against the AlphaFold host again when read.
+- **Staleness**: a cached model is used as it is; a model is a published
+  version, so there is no timer. The status line says "From this browser's
+  copy, so nothing was sent" with a **Refresh** button that refetches and
+  replaces the row. A newer `entryId` for the same accession replaces the old
+  row, so one version per accession is kept.
+- **Cap**: 50 models and 100 MB (models are about 0.2 to 3 MB, so the count
+  binds first). Past either, the model opened longest ago is evicted (every
+  open of a cached model stamps `lastUsedAt`); the model just stored is never
+  evicted, and one larger than the cap is not kept.
+- **Failure**: every function fails soft. A quota error or an IndexedDB that
+  fails (a private window) returns "not cached" and "not kept", and the panel
+  works from the network as before, with no message.
+- **Clearing**: the Storage and backup panel lists the count and size of the
+  cached models, with **Clear cached models**.
+- **Not user data**: the cache holds public third-party data only, never a
+  sequence of the user's. `backup.ts` names its tables one by one and
+  `structureCache` is not among them, so it is neither backed up nor restored
+  (a backup naming it is ignored); it is not in the document list either.
+  Tests pin both.
+- **Offline**: a cached model opens with the panel offline. Offline and not
+  cached, the existing "You are offline" message stays.
+- **Analytics**: `structure / cached` (a model opened from the copy); no
+  accession.
 - Marking an edit (a mutation made in the editor) rather than the
   selection, and a live update of the marks while the panel is open.

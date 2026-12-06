@@ -13,7 +13,9 @@ import {
   StructureError,
   fetchModelFile,
   fetchPrediction,
+  isAlphaFoldFileUrl,
 } from '@/structure/alphafold';
+import { getCachedModel, putCachedModel } from '@/storage';
 import { type PickedResidue, describePick, describeResidues } from '@/structure/describe';
 import {
   SUGGEST_DEBOUNCE_MS,
@@ -62,6 +64,8 @@ function StructurePanel() {
     readonly model: AlphaFoldModel;
     readonly match: ModelMatch;
     readonly pdb: string;
+    /** From this browser's copy of the model, not from the AlphaFold DB (#502). */
+    readonly cached: boolean;
   } | null>(null);
   const [showMarks, setShowMarks] = useState(true);
   const [pan, setPan] = useState(false);
@@ -222,7 +226,7 @@ function StructurePanel() {
   const match = loaded?.match ?? null;
   const accession = normaliseAccession(typed);
 
-  const fetchModel = async (): Promise<void> => {
+  const fetchModel = async (refresh = false): Promise<void> => {
     if (target === null || accession === null || busy) return;
     abort.current?.abort();
     const controller = new AbortController();
@@ -230,11 +234,29 @@ function StructurePanel() {
     setBusy(true);
     setError(null);
     try {
+      // A model seen before opens from this browser's copy, with no request
+      // (#502); Refresh asks the AlphaFold DB again and keeps the answer.
+      const copy = refresh ? null : await getCachedModel(accession);
+      if (copy !== null && isAlphaFoldFileUrl(copy.model.pdbUrl)) {
+        if (controller.signal.aborted) return;
+        setLoaded({
+          model: copy.model,
+          match: matchModel(target.protein, copy.model),
+          pdb: copy.pdb,
+          cached: true,
+        });
+        setShowMarks(true);
+        setPicked(null);
+        setLookupNote(null);
+        analytics.track('structure', 'cached');
+        return;
+      }
       const found = await fetchPrediction(accession, { signal: controller.signal });
       const pdb = await fetchModelFile(found, { signal: controller.signal });
       const matched = matchModel(target.protein, found);
       if (controller.signal.aborted) return;
-      setLoaded({ model: found, match: matched, pdb });
+      setLoaded({ model: found, match: matched, pdb, cached: false });
+      void putCachedModel(found, pdb);
       setShowMarks(true);
       setPicked(null);
       setLookupNote(null);
@@ -534,6 +556,22 @@ function StructurePanel() {
                   <strong>{model.entryId}</strong>
                   {model.description !== null && `: ${model.description}`}
                   {model.organism !== null && ` (${model.organism})`}. {matchNote(match, target)}
+                  {loaded?.cached === true && (
+                    <>
+                      {' '}
+                      From this browser’s copy, so nothing was sent.{' '}
+                      <button
+                        type="button"
+                        className="button button--quiet button--small"
+                        disabled={busy}
+                        onClick={() => {
+                          void fetchModel(true);
+                        }}
+                      >
+                        Refresh
+                      </button>
+                    </>
+                  )}
                 </p>
               ) : (
                 <p>
@@ -655,7 +693,8 @@ function StructurePanel() {
                   : 'The accession is from the record’s db_xref, so opening the panel sent nothing. As you type a name (three characters or more), the words you typed go to UniProt (rest.uniprot.org) to list matching entries. '}
                 Only the accession is sent to the AlphaFold DB (alphafold.ebi.ac.uk), when you press
                 Fetch. The sequence never leaves your browser, and the organism only ranks the list
-                here.
+                here. A model fetched before is kept in this browser and opens with nothing sent
+                (Refresh asks again); clear these copies under Storage and backup.
                 {resolveId !== null &&
                   ' The record’s protein_id (the identifier only, never its organism) goes to UniProt as the panel opens, and fills the box only if the sequence there matches.'}
               </p>

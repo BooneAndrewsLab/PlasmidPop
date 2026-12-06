@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { clearStructureCache, getDb } from '@/storage';
 import { SeqDocument, createFeature, rangeSegment } from '@/core';
 
 import { editorStore } from '../state/editorStore';
@@ -64,7 +65,9 @@ const doc = SeqDocument.create({
 });
 
 describe('StructureDialog', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    // A model fetched by an earlier test would open from the cache (#502).
+    await clearStructureCache(getDb());
     vi.clearAllMocks();
     act(() => {
       editorStore.openDocument(doc);

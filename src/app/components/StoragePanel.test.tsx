@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { persistenceSentence } from '@/storage';
+import { getDb, persistenceSentence, putCachedModel, structureCacheStats } from '@/storage';
 
 import { StoragePanel } from './StoragePanel';
 
@@ -66,5 +66,34 @@ describe('persistenceSentence (#292)', () => {
     expect(persistenceSentence(false, true)).toMatch(/may clear them/);
     expect(persistenceSentence(false, false)).toMatch(/may clear them/);
     expect(persistenceSentence(null, false)).toBe('');
+  });
+});
+
+describe('StoragePanel model cache (#502)', () => {
+  it('shows nothing about models when none are cached', () => {
+    render(<StoragePanel documents={[summary(Date.now())]} onChanged={() => undefined} />);
+    expect(screen.queryByRole('button', { name: 'Clear cached models' })).not.toBeInTheDocument();
+  });
+
+  it('counts the cached models and clears them', async () => {
+    await putCachedModel(
+      {
+        accession: 'P1',
+        entryId: 'AF-P1-F1',
+        sequence: 'MKG',
+        uniprotStart: 1,
+        pdbUrl: 'https://alphafold.ebi.ac.uk/files/x.pdb',
+        description: null,
+        organism: null,
+      },
+      'A'.repeat(2048),
+    );
+    render(<StoragePanel documents={[summary(Date.now())]} onChanged={() => undefined} />);
+    expect(await screen.findByText(/1 protein model \(2 KB\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear cached models' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Clear cached models' })).not.toBeInTheDocument();
+    });
+    expect(await structureCacheStats(getDb())).toEqual({ models: 0, bytes: 0 });
   });
 });

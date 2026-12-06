@@ -181,7 +181,17 @@ after that, the words you type. Never the sequence, and never the organism,
 which only ranks the list in your browser. Fetch sends the accession to the
 AlphaFold DB at EBI (`alphafold.ebi.ac.uk`). The sequence never leaves your
 browser. The panel's **What is sent** button says the same. The viewer
-(3Dmol.js) loads when a model is shown; fetching needs a connection.
+(3Dmol.js) loads when a model is shown.
+
+**Offline, and the copies kept.** A model you have fetched is kept in this
+browser (the AlphaFold DB's record and model file, public data; never your
+sequence), up to 50 models or 100 MB, the one opened longest ago going first.
+Press Fetch for it again and it opens from this browser's copy, with nothing
+sent and no connection needed; the panel says so, and **Refresh** asks the
+AlphaFold DB again. A model not seen before needs a connection. The copies are
+not part of a backup (they can be fetched again); **Clear cached models** under
+Storage and backup on the start screen removes them. A browser that will not
+keep them (a private window) just fetches each time.
 
 **Which residues are marked.** Those of the selected codons (read as the
 translation under the CDS reads them, on either strand, across a join or the

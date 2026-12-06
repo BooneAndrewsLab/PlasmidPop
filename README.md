@@ -268,7 +268,7 @@ PlasmidPop is released under the [MIT License](LICENSE).
 
 The Structure panel bundles [3Dmol.js](https://github.com/3dmol/3Dmol.js)
 (BSD-3-Clause), loaded only when a model is shown; the models it draws are
-the AlphaFold DB's (CC BY 4.0), fetched on request and not bundled.
+the AlphaFold DB's (CC BY 4.0), fetched on request and not bundled (a fetched model is kept in the browser's IndexedDB so it opens offline; public data, not in backups, clearable in Storage and backup).
 
 The bundled data is not code and comes with its own terms: the curated parts
 from NCBI records, the fluorescent proteins from FPbase under CC BY-SA 4.0,
