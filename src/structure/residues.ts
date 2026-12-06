@@ -57,6 +57,33 @@ export function matchModel(
   return { kind: 'match', substitutions, offset: model.uniprotStart - 1 };
 }
 
+/** A residue the document's protein has changed from the model's: `Ala78Val` reads from, number, to. */
+export interface ChangedResidue {
+  /** 1-based, in the document's protein. */
+  readonly number: number;
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * The substitutions of a matched protein against the model's sequence, with
+ * the amino acid each side has. The model is taken as the unedited protein;
+ * insertions, deletions and frameshifts change the length, so they never
+ * match and nothing is mapped.
+ */
+export function changedResidues(
+  protein: string,
+  match: ModelMatch,
+  model: Pick<AlphaFoldModel, 'sequence'>,
+): ChangedResidue[] {
+  if (match.kind !== 'match') return [];
+  return match.substitutions.map((n) => ({
+    number: n,
+    from: model.sequence.charAt(n - 1),
+    to: protein.charAt(n - 1),
+  }));
+}
+
 /**
  * The residues (1-based, ascending) of a CDS translation whose codons have a
  * base inside `selection`, a forward-strand range of a sequence of

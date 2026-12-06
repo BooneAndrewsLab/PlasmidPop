@@ -11,8 +11,12 @@ import { plddtColour } from './plddt';
 export interface StructureViewer {
   /** Shows a model (PDB text) as a cartoon coloured by pLDDT. */
   show(pdb: string): void;
-  /** Marks the residues (the model's own numbers) as sticks; none clears it. */
-  highlight(residues: readonly number[]): void;
+  /**
+   * Marks residues (the model's own numbers) as sticks: the selected ones in
+   * one colour, the ones the edit changed in another (which wins where both
+   * apply); none clears them.
+   */
+  highlight(selected: readonly number[], changed: readonly number[]): void;
   /** Frames the whole model again, as it was when first shown. */
   fit(): void;
   /** Centres on the residues (the model's own numbers) and zooms to hold them. */
@@ -26,6 +30,8 @@ export interface StructureViewer {
 
 /** The colour the marked residues are drawn in. */
 export const HIGHLIGHT_COLOUR = '#e6007e';
+/** The colour of the residues an edit changed: green, which neither the pLDDT bands nor the selection use. */
+export const CHANGED_COLOUR = '#00a651';
 
 interface Atom {
   readonly b: number;
@@ -52,16 +58,20 @@ export async function createStructureViewer(
   const $3Dmol = await import('3dmol');
   const viewer = $3Dmol.createViewer(container, { backgroundAlpha: 0 });
   let marked: readonly number[] = [];
+  let changed: readonly number[] = [];
   let panning = false;
 
   const restyle = (): void => {
     viewer.setStyle({}, { cartoon: { colorfunc: (atom: Atom) => plddtColour(atom.b) } });
-    if (marked.length > 0) {
+    const mark = (residues: readonly number[], colour: string): void => {
+      if (residues.length === 0) return;
       viewer.addStyle(
-        { resi: [...marked] },
-        { stick: { color: HIGHLIGHT_COLOUR, radius: 0.3 }, cartoon: { color: HIGHLIGHT_COLOUR } },
+        { resi: [...residues] },
+        { stick: { color: colour, radius: 0.3 }, cartoon: { color: colour } },
       );
-    }
+    };
+    mark(marked, HIGHLIGHT_COLOUR);
+    mark(changed, CHANGED_COLOUR);
     viewer.render();
   };
 
@@ -153,8 +163,9 @@ export async function createStructureViewer(
     fit() {
       frame();
     },
-    highlight(residues) {
-      marked = residues;
+    highlight(selected, edited) {
+      marked = selected;
+      changed = edited;
       restyle();
     },
     resize() {

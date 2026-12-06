@@ -15,6 +15,7 @@ import {
 import { isUniProtAccession, normaliseAccession, uniProtAccessionOf } from './accession';
 import {
   allowedSubstitutions,
+  changedResidues,
   matchModel,
   proteinOf,
   residuesInProteinSelection,
@@ -226,6 +227,47 @@ describe('matching a protein to a model', () => {
   });
   it('maps nothing for a mismatch', () => {
     expect(toModelResidues({ kind: 'mismatch', reason: 'x' }, [1, 2])).toEqual([]);
+  });
+});
+
+describe('residues an edit changed', () => {
+  const model = { sequence: 'MKGAVLPQ', uniprotStart: 1 };
+
+  it('names each substitution from the model’s amino acid to the protein’s', () => {
+    const m = matchModel('MKGAVLPA', model);
+    expect(changedResidues('MKGAVLPA', m, model)).toEqual([{ number: 8, from: 'Q', to: 'A' }]);
+  });
+  it('marks nothing for an identical protein, or when the length differs (an indel or frameshift)', () => {
+    expect(changedResidues('MKGAVLPQ', matchModel('MKGAVLPQ', model), model)).toEqual([]);
+    expect(changedResidues('MKGAVLP', matchModel('MKGAVLP', model), model)).toEqual([]);
+  });
+  it('finds the residue of an edited reverse-strand, multi-segment CDS through the translation', () => {
+    const forward = 'ATGAAAGGGGCCGTGTTGCCCCAATGA';
+    // A point mutant: GCC (Ala 4) to GTC (Val 4), then the CDS split in two segments on the reverse strand.
+    const edited = forward.replace('GCC', 'GTC');
+    const feature = (strand: 'forward' | 'reverse', seq: string): [SeqDocument, Feature] => {
+      const f = createFeature({
+        id: 'c',
+        type: 'CDS',
+        name: 'x',
+        strand,
+        segments: [rangeSegment(0, 9), rangeSegment(9, forward.length)],
+      });
+      return [SeqDocument.create({ sequence: seq, topology: 'linear', features: [f] }), f];
+    };
+    const [fwdDoc, fwdFeature] = feature('forward', edited);
+    const unedited = proteinOf(translateCds(feature('forward', forward)[0], fwdFeature));
+    const protein = proteinOf(translateCds(fwdDoc, fwdFeature));
+    expect(
+      changedResidues(protein, matchModel(protein, { sequence: unedited, uniprotStart: 1 }), {
+        sequence: unedited,
+      }),
+    ).toEqual([{ number: 4, from: 'A', to: 'V' }]);
+    // The same protein written on the other strand has the same changed residue.
+    const [revDoc, revFeature] = feature('reverse', reverseComplement(edited));
+    const revProtein = proteinOf(translateCds(revDoc, revFeature));
+    expect(revProtein).toBe(protein);
+    expect(structureTarget(revDoc, null, 'c')?.protein).toBe(protein);
   });
 });
 
