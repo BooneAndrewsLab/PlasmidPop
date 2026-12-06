@@ -132,17 +132,37 @@ AlphaFold DB predicts for the protein, with the residues you selected marked.
    mutant's site, say), then open the panel. For a protein document, select
    the residues. The panel reads the selection as it is when it opens.
 2. The **UniProt accession** is filled in when the feature has a `db_xref`
-   such as `UniProtKB/Swiss-Prot:P69905`; otherwise type one (`P69905`,
-   `A0A024R4E5`). An isoform other than the canonical one is not accepted.
+   such as `UniProtKB/Swiss-Prot:P69905`; otherwise type one (`P69905`; a
+   non-canonical isoform is refused), or type a gene or protein name. The box
+   starts with the feature's `/gene`, else `/product`, else its name; click
+   into it or edit it, and from three characters UniProt lists entries whose
+   gene or protein name starts with your words. Entries with exactly your
+   protein's number of residues come first ("same length as this CDS"), then
+   those named like your text (or the `/product`), reviewed ones, and those of
+   the record's organism, which a checkbox switches off (offered only for a
+   real species, not a plasmid or "synthetic construct"). Pick one with the
+   mouse, or the arrow keys and Enter; **Fetch** stays yours to press, and the
+   sequence check still runs after it. With a `/protein_id` (or a `/gene` and
+   an organism), **Look up** fills the box for you, never pressing Fetch.
 3. Press **Fetch**. The model is drawn as a cartoon coloured by AlphaFold's
    confidence (pLDDT): blue is very high, orange very low. Drag to turn it,
    scroll to zoom.
 
-**What is sent.** Only the accession, to the AlphaFold DB at EBI
-(`alphafold.ebi.ac.uk`), and only when you press Fetch. The sequence never
-leaves your browser, and nothing is looked up from it, so a protein with no
-accession needs one typed. The viewer (3Dmol.js) is loaded when a model is
-shown, so it adds nothing to the page until then; fetching needs a connection.
+**Look up.** It sends UniProt (`rest.uniprot.org`) the feature's `/protein_id`,
+or its `/gene` with the record's organism. A hit is used only if its sequence
+is your protein by the rule below; a reviewed (Swiss-Prot) entry is preferred,
+an unreviewed one taken only if no reviewed one matches. If none matches, or
+several equally good ones do, the panel says there is no confident match and
+fills nothing.
+
+**What is sent.** Opening the panel sends nothing, even though the box may
+start with the feature's name: that goes out only once you click into the box
+or change it, and then only the words in the box (never the sequence or the
+organism, which only ranks the list in your browser). Fetch sends the
+accession to the AlphaFold DB at EBI (`alphafold.ebi.ac.uk`); Look up sends
+the identifier or names above to UniProt. The sequence never leaves your
+browser. The viewer (3Dmol.js) loads when a model is shown; fetching needs a
+connection.
 
 **Which residues are marked.** Those of the selected codons (read as the
 translation under the CDS reads them, on either strand, across a join or the

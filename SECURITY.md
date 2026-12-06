@@ -5,7 +5,7 @@
 PlasmidPop is a static site: all computation happens in the user's browser,
 there is no backend, no account, and no upload of sequence data. The
 third-party hosts it talks to are NCBI, for the accessions or gene names a user
-types, and the AlphaFold DB at EBI, for a UniProt accession only. That makes the relevant risks things like:
+types, the AlphaFold DB at EBI, for a UniProt accession only, and UniProt (rest.uniprot.org), for the name typed in the accession box, or a protein_id or a gene and organism name when the user presses Look up. That makes the relevant risks things like:
 
 - a crafted input file (GenBank, FASTA, SnapGene `.dna`, AB1, FASTQ, ZIP) that
   hangs, crashes, or exhausts memory in the parsers or workers;

@@ -228,9 +228,10 @@ deflated into the URL fragment — never sent to a server, since a fragment
 does not leave the browser. The app is an installable PWA that works
 offline.
 
-Open from NCBI (`src/io/ncbi/`, `src/app/openFromNcbi.ts`) is one of two
-requests the editor makes to a third party (the other is the AlphaFold DB model
-of the Structure panel, `src/structure/`, which is sent a UniProt accession only), and only when the user presses
+Open from NCBI (`src/io/ncbi/`, `src/app/openFromNcbi.ts`) is one of the
+requests the editor makes to a third party (the others are in the Structure
+panel, `src/structure/`: the AlphaFold DB model, sent a UniProt accession only,
+and UniProt, sent the name typed in the accession box, or on an explicit Look up a protein_id or a gene and organism name), and only when the user presses
 Open: E-utilities `efetch` (and, for a gene typed by name, `esearch` and
 `esummary`) answers browsers directly (CORS), and what it is sent is the
 accession numbers, or the gene name and organism as typed, and
