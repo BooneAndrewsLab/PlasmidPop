@@ -231,7 +231,7 @@ offline.
 Open from NCBI (`src/io/ncbi/`, `src/app/openFromNcbi.ts`) is one of the
 requests the editor makes to a third party (the others are in the Structure
 panel, `src/structure/`: the AlphaFold DB model, sent a UniProt accession only,
-and UniProt, sent the name in the accession box, which is the selected feature's own name as the panel opens and then what the user types, or on an explicit Look up a protein_id or a gene and organism name), and it is made only when the user presses
+and UniProt, sent the name in the accession box, which is the selected feature's own name as the panel opens and then what the user types, and, as the panel opens, the CDS's protein_id, the identifier alone), and it is made only when the user presses
 Open: E-utilities `efetch` (and, for a gene typed by name, `esearch` and
 `esummary`) answers browsers directly (CORS), and what it is sent is the
 accession numbers, or the gene name and organism as typed, and

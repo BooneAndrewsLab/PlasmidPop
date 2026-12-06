@@ -19,10 +19,18 @@ residues of the selection.
   CSP (`connect-src`, item 163) say so. (Stage 1 also promised that opening
   the panel sends nothing at all; that held until 2026-12-05, see "Search on
   open" below: the feature's own name now goes to UniProt as the panel opens.)
-- **Looking the accession up (#504).** An explicit **Look up** button, not a
-  lookup on open: the `/protein_id` and the organism never go out unasked, and
-  a user who has typed an accession is never searched for. Look up
-  asks `https://rest.uniprot.org/uniprotkb/search` (checked 2026-12-05,
+- **Looking the accession up (#504; changed in #505).** First an explicit
+  **Look up** button, so that the `/protein_id` never went out unasked. The
+  maintainer found the button a step too many, and #505 (2026-12-06) removed
+  it: the lookup now runs as the panel opens, for a CDS with a `/protein_id`
+  and no `db_xref` accession, sending that identifier only (version dropped;
+  never the `/gene` or the organism, which the lookup code can use but the
+  panel no longer passes). On a match the box is filled and the name search
+  is skipped; on none, an ambiguity or a failure, a compact note ("...Entries
+  are listed by name instead") shows in the reserved status strip and the
+  name search on open follows as before (it waits for the lookup, so only one
+  of them is in flight). Typing in the box aborts the lookup. Fetch stays a
+  press. The lookup asks `https://rest.uniprot.org/uniprotkb/search` (checked 2026-12-05,
   `Access-Control-Allow-Origin: *`; `fields=accession,sequence,reviewed`) first
   by the CDS's `/protein_id` (version dropped: `xref:refseq-ID OR xref:embl-ID`;
   a versioned id finds nothing), then by `/gene` plus the record's organism
@@ -34,7 +42,8 @@ residues of the selection.
   ambiguous and nothing is filled. The box is filled, Fetch stays a press.
   No sequence-checksum lookup (decided 2026-12-05). Failures are `offline`,
   `network`, `server` or `bad-answer`. Analytics: `structure / lookup`, named
-  `found`, `none` or `failed`, never an accession, gene or organism. UniProt
+  `found`, `none` or `failed`, never an accession or an identifier (the event
+  is now the lookup on open). UniProt
   is the third third-party host, in the CSP `connect-src` and CLAUDE.md.
 - **Autocomplete in the accession box (#504).** The main path: as the user
   types a gene or protein name, `uniprotkb/search` is asked (debounced 400 ms,
@@ -68,7 +77,7 @@ residues of the selection.
   the list opens, and the dialog itself does not scroll.
   **Prefill.** With no `db_xref`, the box starts with the feature's own name
   (`/gene`, else `/product`, else its name; `searchText` in `target.ts`).
-  The explicit Look up button (above) remains for the `/protein_id` path.
+  The `/protein_id` is resolved on open (above).
   Analytics: `structure / suggest`, outcome only (`found`, `none`, `failed`).
 - **Search on open (user decision, 2026-12-05).** The prefilled name is
   searched as the panel opens: no click, no keystroke and no debounce for
@@ -94,20 +103,38 @@ residues of the selection.
   grid of four rows in one fixed size (up to 84rem by 64rem, the window less
   its 16 px margin; never under 26rem tall, so a short window scrolls the
   backdrop, the one scrollbar): a head (title, what is selected, **What is
-  sent**, Close), one line of controls (box, Fetch, Look up, the organism
+  sent**, Close), one line of controls (box, Fetch, the organism
   checkbox), a status strip, and the view, which takes the rest (868 of
   1015 px in a 1920x1047 window, 621 of 768 at 1280x800). Nothing moves: the
   list and the What-is-sent note are overlays, the view's box is there before
   a model is, and the status strip keeps two lines (four under 600 px) and
   shows one message at a time, in this order: not an accession, a Fetch
-  error, a Look up answer, searching, a search error, what the model is and
+  error, looking up the protein_id, its answer, searching, a search error, what the model is and
   how it matches, else what to do next. The paragraph of what is sent is
   behind the **What is sent** button (`aria-expanded`, Escape closes it
   before the panel; it is still the dialog's `aria-describedby`). The legend
-  and two view buttons (**Reset view**, **Hide marks**/**Show marks**) lie
-  over the view's corners. Under 600 px the controls stack above the view,
+  and the view buttons lie over the view's corners (see "Interaction"). Under 600 px the controls stack above the view,
   which keeps about two thirds of the height (498 of 764 px at 390x780).
   Closing gives the focus back to what opened the panel.
+- **Interaction (#505, 2026-12-06).** From the maintainer trying the dialog.
+  _Click a residue_: `viewer.ts` sets every atom clickable and the callback
+  centres the view on the residue (3Dmol `center`, 400 ms, zoom kept) and
+  reports `{name, number, pLDDT}` (the B-factor); the panel labels it over the
+  view ("Ala 78 · pLDDT 96, very high"), adding the protein's own number when
+  the model's differs (a fragment model). 3Dmol fires a click only when the
+  pointer has not moved between press and release, so a drag never clicks
+  (checked in the source and by dragging in a browser); the callback also
+  ignores buttons other than the main one, and a click on the background hits
+  nothing. _Panning_: the real 3Dmol gestures, read from its source and
+  checked in a browser, are drag = rotate, **Ctrl-drag or middle-drag = pan**,
+  **right-drag and Shift-drag = zoom** (not pan), scroll = zoom, three-finger
+  touch = pan, pinch = zoom. The hint over the view names these. For
+  trackpads and fingers a **Pan** toggle makes a plain drag pan: capture-phase
+  mouse and touch listeners on the box, calling 3Dmol `translate` (whose y
+  counts upwards), so the press never reaches 3Dmol's rotate. **Centre on
+  marks** (only with marks) zooms to the marked residues plus 8 either side,
+  since the bare marks fill the view and crop the side chains. Not done: the
+  touch path of Pan was not tried on a device; only mouse events were.
 - **Framing.** 3Dmol's `zoomTo` fits the model to the view's height, so in a
   box taller than wide the sides were cropped (seen at 390 px); `viewer.ts`
   steps back by the aspect ratio there, and follows its box with a

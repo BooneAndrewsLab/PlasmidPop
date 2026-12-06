@@ -143,29 +143,43 @@ AlphaFold DB predicts for the protein, with the residues you selected marked.
    the record's organism, which a checkbox switches off (offered only for a
    real species, not a plasmid or "synthetic construct"). Pick one with the
    mouse, or the arrow keys and Enter; **Fetch** stays yours to press, and the
-   sequence check still runs after it. With a `/protein_id` (or a `/gene` and
-   an organism), **Look up** fills the box for you, never pressing Fetch.
+   sequence check still runs after it. With a `/protein_id` and no `db_xref`,
+   the panel first looks the identifier up at UniProt as it opens ("Looking up
+   the protein_id…" above the view) and, if it finds the one entry whose
+   sequence is your protein, fills the box with that accession and skips the
+   name search; if not, it says so and lists entries by name as above. It
+   never presses Fetch.
 3. Press **Fetch**. The model is drawn, whole, as a cartoon coloured by
    AlphaFold's confidence (pLDDT): blue is very high, orange very low. Drag to
-   turn it, scroll to zoom; **Reset view** frames it again, and **Hide marks**
-   takes the magenta off to show the confidence colours underneath. The line
-   above the view says which model it is and how it matches your protein.
+   turn it, scroll to zoom, and hold Ctrl while dragging (or drag with the
+   middle button) to pan; the hint over the view says so. **Pan** makes a plain
+   drag pan instead, for a trackpad or a finger. Click a residue to centre the
+   view on it: a label names it (for example "Ala 78 · pLDDT 96, very high"),
+   with your protein's own number too when the model's numbering differs; a
+   click on the background does nothing, and a drag never counts as a click.
+   **Reset view** frames the whole model again, **Centre on marks** (shown when
+   residues are marked) centres and zooms on them with their surroundings, and
+   **Hide marks** takes the magenta off to show the confidence colours
+   underneath. The line above the view says which model it is and how it
+   matches your protein.
 
-**Look up.** It sends UniProt (`rest.uniprot.org`) the feature's `/protein_id`,
-or its `/gene` with the record's organism. A hit is used only if its sequence
-is your protein by the rule below; a reviewed (Swiss-Prot) entry is preferred,
-an unreviewed one taken only if no reviewed one matches. If none matches, or
+**The `/protein_id` lookup.** As the panel opens on a feature with a
+`/protein_id` and no `db_xref`, it sends UniProt (`rest.uniprot.org`) that
+identifier, without its version. A hit is used only if its sequence is your
+protein by the rule below; a reviewed (Swiss-Prot) entry is preferred, an
+unreviewed one taken only if no reviewed one matches. If none matches, or
 several equally good ones do, the panel says there is no confident match and
-fills nothing.
+fills nothing. Typing in the box stops the lookup.
 
-**What is sent.** When the box starts with the feature's name, opening the
-panel sends that name (its `/gene`, `/product` or name, and the `/product`
-with it while the box is unedited) to UniProt (`rest.uniprot.org`) for the
-list; after that, the words you type. Never the sequence, and never the
-organism, which only ranks the list in your browser. When the feature has a
-`db_xref` accession, opening the panel sends nothing. Fetch sends the
-accession to the AlphaFold DB at EBI (`alphafold.ebi.ac.uk`); Look up sends
-the identifier or names above to UniProt. The sequence never leaves your
+**What is sent.** When the feature has a `db_xref` accession, opening the
+panel sends nothing. Otherwise, a `/protein_id` is sent to UniProt
+(`rest.uniprot.org`) as the panel opens, only that identifier. When that finds
+nothing (or there is no `/protein_id`) and the box starts with the feature's
+name, opening the panel sends that name (its `/gene`, `/product` or name, and
+the `/product` with it while the box is unedited) to UniProt for the list;
+after that, the words you type. Never the sequence, and never the organism,
+which only ranks the list in your browser. Fetch sends the accession to the
+AlphaFold DB at EBI (`alphafold.ebi.ac.uk`). The sequence never leaves your
 browser. The panel's **What is sent** button says the same. The viewer
 (3Dmol.js) loads when a model is shown; fetching needs a connection.
 
