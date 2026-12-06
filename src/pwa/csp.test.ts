@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PROTOCOL_STYLE } from '../core/cloning/protocolStyle';
 import { protocolToHtml } from '../core/cloning/protocolText';
-import { NCBI_ORIGIN, cspFor, cspHash, matomoOrigin, withCsp } from './csp';
+import { ALPHAFOLD_ORIGIN, NCBI_ORIGIN, cspFor, cspHash, matomoOrigin, withCsp } from './csp';
 
 // The page the build transforms; the plugin in vite.config.ts hands the same
 // function the HTML Vite produced from it (item 163, #473).
@@ -63,12 +63,12 @@ describe('the policy written into index.html', () => {
     expect(directive(policy, 'style-src')).not.toContain(MATOMO);
   });
 
-  it('names no origin but its own and NCBI when Matomo is unset', () => {
+  it('names no origin but its own, NCBI and the AlphaFold DB when Matomo is unset', () => {
     const policy = policyOf(withCsp(html, opts(null)));
     expect(policy).not.toContain('example.org');
     const origins = policy.split(/[; ]+/).filter((s) => /^https?:/.test(s));
-    expect(origins).toEqual([NCBI_ORIGIN]);
-    expect(directive(policy, 'connect-src')).toEqual(["'self'", NCBI_ORIGIN]);
+    expect(origins).toEqual([NCBI_ORIGIN, ALPHAFOLD_ORIGIN]);
+    expect(directive(policy, 'connect-src')).toEqual(["'self'", NCBI_ORIGIN, ALPHAFOLD_ORIGIN]);
   });
 
   it('is the whole policy, directive by directive', () => {
@@ -79,7 +79,7 @@ describe('the policy written into index.html', () => {
       "script-src 'self' 'wasm-unsafe-eval' HASH",
       "style-src 'self' HASH HASH",
       "img-src 'self' data: blob:",
-      "connect-src 'self' https://eutils.ncbi.nlm.nih.gov",
+      "connect-src 'self' https://eutils.ncbi.nlm.nih.gov https://alphafold.ebi.ac.uk",
       "worker-src 'self'",
       "manifest-src 'self'",
       "base-uri 'none'",

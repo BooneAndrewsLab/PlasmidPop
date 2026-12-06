@@ -35,6 +35,7 @@
     "bench": "npm run build && node scripts/bench/open-scan.ts"
   },
   "dependencies": {
+    "3dmol": "^3.0.0",
     "dexie": "^4.4.7",
     "fflate": "^0.8.3",
     "jspdf": "^4.2.1",

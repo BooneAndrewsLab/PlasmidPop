@@ -1,0 +1,98 @@
+/**
+ * Mapping residues of a document's protein onto an AlphaFold model (#363,
+ * item 304). A residue is only ever highlighted when the model's sequence is
+ * the document's protein (or differs from it by a few substitutions, which
+ * are then named: a point mutant is what the panel is for). A different
+ * length or a different protein is said to differ and nothing is
+ * highlighted, so a residue is never marked at the wrong place.
+ */
+
+import type { CdsTranslation } from '../core/analysis/cdsTranslation';
+import { type Range, rangePieces } from '../core/range';
+
+import type { AlphaFoldModel } from './alphafold';
+
+/** The protein as the model would know it: a trailing stop is not a residue. */
+export function proteinOf(translation: CdsTranslation): string {
+  return translation.protein.endsWith('*') ? translation.protein.slice(0, -1) : translation.protein;
+}
+
+/** Substitutions tolerated as "the same protein, mutated": 2 % of its length, at least 1. */
+export function allowedSubstitutions(length: number): number {
+  return Math.max(1, Math.floor(length * 0.02));
+}
+
+export type ModelMatch =
+  | {
+      readonly kind: 'match';
+      /** Residues (1-based, in the document's protein) that differ from the model; empty when identical. */
+      readonly substitutions: readonly number[];
+      /** Added to a document residue number to give the model's residue number. */
+      readonly offset: number;
+    }
+  | { readonly kind: 'mismatch'; readonly reason: string };
+
+/** Compares a protein with a model's sequence. */
+export function matchModel(
+  protein: string,
+  model: Pick<AlphaFoldModel, 'sequence' | 'uniprotStart'>,
+): ModelMatch {
+  const modelSeq = model.sequence;
+  if (protein.length !== modelSeq.length) {
+    return {
+      kind: 'mismatch',
+      reason: `This protein has ${String(protein.length)} residues and the model has ${String(modelSeq.length)}, so the residues cannot be matched.`,
+    };
+  }
+  const substitutions: number[] = [];
+  for (let i = 0; i < protein.length; i++) {
+    if (protein[i] !== modelSeq[i]) substitutions.push(i + 1);
+  }
+  if (substitutions.length > allowedSubstitutions(protein.length)) {
+    return {
+      kind: 'mismatch',
+      reason: `This protein differs from the model at ${String(substitutions.length)} residues, so it is not taken to be the same protein and nothing is highlighted.`,
+    };
+  }
+  return { kind: 'match', substitutions, offset: model.uniprotStart - 1 };
+}
+
+/**
+ * The residues (1-based, ascending) of a CDS translation whose codons have a
+ * base inside `selection`, a forward-strand range of a sequence of
+ * `seqLength` bases. Reverse-strand, multi-segment and origin-spanning CDSs
+ * are handled by the translation's own codon positions. A stop codon is not
+ * a residue.
+ */
+export function residuesInSelection(
+  translation: CdsTranslation,
+  selection: Range,
+  seqLength: number,
+): number[] {
+  const pieces = rangePieces(selection, seqLength);
+  const proteinLength = proteinOf(translation).length;
+  const out: number[] = [];
+  for (const codon of translation.codons) {
+    if (codon.index >= proteinLength) continue;
+    const hit = codon.positions.some((p) =>
+      pieces.some((piece) => p >= piece.start && p < piece.end),
+    );
+    if (hit) out.push(codon.index + 1);
+  }
+  return out;
+}
+
+/** The residues of a protein document covered by `selection` (1-based, ascending). */
+export function residuesInProteinSelection(selection: Range, length: number): number[] {
+  const out: number[] = [];
+  for (let i = Math.max(0, selection.start); i < Math.min(selection.end, length); i++) {
+    out.push(i + 1);
+  }
+  return out;
+}
+
+/** Document residue numbers as model residue numbers, for a `match`. */
+export function toModelResidues(match: ModelMatch, residues: readonly number[]): number[] {
+  if (match.kind !== 'match') return [];
+  return residues.map((r) => r + match.offset);
+}

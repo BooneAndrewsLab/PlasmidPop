@@ -7,8 +7,17 @@
  */
 import { createHash } from 'node:crypto';
 
-/** The one third-party host the app fetches from (NCBI E-utilities). */
+/** A third-party host the app fetches from: NCBI E-utilities. */
 export const NCBI_ORIGIN = 'https://eutils.ncbi.nlm.nih.gov';
+
+/**
+ * The other one: the AlphaFold DB at EBI (#363, item 304), asked for a model
+ * by UniProt accession only. The structure viewer (3Dmol.js) needs no
+ * further source: it is a lazily loaded chunk of the app's own origin, draws
+ * on a WebGL canvas, and its string-eval and worker paths (surfaces,
+ * callbacks given as text) are not used.
+ */
+export const ALPHAFOLD_ORIGIN = 'https://alphafold.ebi.ac.uk';
 
 /** A CSP hash source for inline script or style text, exactly as it is in the page. */
 export function cspHash(text: string): string {
@@ -61,7 +70,7 @@ export function cspDirectives(parts: CspParts): string[] {
     line('script-src', ["'self'", "'wasm-unsafe-eval'", ...parts.scriptHashes, ...matomo]),
     line('style-src', ["'self'", ...parts.styleHashes]),
     line('img-src', ["'self'", 'data:', 'blob:', ...matomo]),
-    line('connect-src', ["'self'", NCBI_ORIGIN, ...matomo]),
+    line('connect-src', ["'self'", NCBI_ORIGIN, ALPHAFOLD_ORIGIN, ...matomo]),
     line('worker-src', ["'self'"]),
     line('manifest-src', ["'self'"]),
     line('base-uri', ["'none'"]),
