@@ -12,6 +12,8 @@ export interface StructureViewer {
   show(pdb: string): void;
   /** Marks the residues (the model's own numbers) as sticks; none clears it. */
   highlight(residues: readonly number[]): void;
+  /** Frames the whole model again, as it was when first shown. */
+  fit(): void;
   /** Fits the canvas to its container again. */
   resize(): void;
   dispose(): void;
@@ -40,13 +42,37 @@ export async function createStructureViewer(container: HTMLElement): Promise<Str
     viewer.render();
   };
 
+  // 3Dmol's zoomTo fits the model to the height of the view; in a box taller
+  // than wide (a phone) that crops the sides, so step back by the aspect.
+  const frame = (): void => {
+    viewer.zoomTo();
+    const { clientWidth: width, clientHeight: height } = container;
+    if (width > 0 && height > width) viewer.zoom(width / height);
+    viewer.render();
+  };
+
+  // The canvas follows its box (a window resize, a phone turned over), so the
+  // model is never drawn at one size and cropped by another.
+  const observer =
+    typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(() => {
+          viewer.resize();
+          viewer.render();
+        });
+  observer?.observe(container);
+
   return {
     show(pdb) {
       viewer.removeAllModels();
       viewer.addModel(pdb, 'pdb');
+      // The box may have been laid out since the viewer was made.
+      viewer.resize();
       restyle();
-      viewer.zoomTo();
-      viewer.render();
+      frame();
+    },
+    fit() {
+      frame();
     },
     highlight(residues) {
       marked = residues;
@@ -57,6 +83,7 @@ export async function createStructureViewer(container: HTMLElement): Promise<Str
       viewer.render();
     },
     dispose() {
+      observer?.disconnect();
       viewer.clear();
     },
   };
