@@ -171,3 +171,26 @@ protein: identical, or differing by a few substitutions, which the panel
 names (a point mutant is the case it is for). If the length differs, or the
 protein is not the model's, the panel says so and marks nothing rather than
 mark the wrong residue. Selecting the whole protein marks nothing.
+
+**What it is for.** It is a map of where things sit in the folded protein,
+which helps with a few bench decisions:
+
+- _Placing a mutation_: whether the residue is in a helix or a loop, near an
+  active site or an interface, buried or on the surface.
+- _Tags and truncations_: orange and yellow (low-confidence) stretches are
+  usually disordered ends and linkers, which are safer places for a tag or a
+  cut than a well-folded end.
+- _Constructs_: domain boundaries show where to start and stop a clone for
+  expression or purification.
+- _Choosing residues_: a surface residue to label or mutate without upsetting
+  the fold.
+- _Explaining a result_: a first guess at why a mutant fails, for instance a
+  buried hydrophobic residue changed to a charged one.
+
+**What it cannot tell you.** The model is the wild-type protein. It does not
+predict what your mutation does: a point mutant folds in the model exactly as
+the wild type does, and AlphaFold-type predictors are not reliable at showing
+the effect of one substitution. It is weak for disordered regions, complexes,
+ligands and multimers, and it needs a UniProt entry, so a synthetic or heavily
+engineered protein may have none. Treat it as context for a decision, not as
+evidence that a mutant will work.
