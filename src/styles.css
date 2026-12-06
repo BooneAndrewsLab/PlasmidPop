@@ -9053,13 +9053,54 @@ button {
   pointer-events: none;
 }
 
-.structure__tools {
+.structure__top {
+  /* The hint and the label of a picked residue on the left, the buttons on
+     the right; over the view, so nothing in the flow moves. The model turns
+     under all but the buttons. */
   position: absolute;
   top: 8px;
+  left: 8px;
   right: 8px;
   z-index: 1;
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.structure__hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.structure__hint > p {
+  margin: 0;
+}
+
+.structure__picked {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.structure__tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 60%;
   gap: 6px;
+  pointer-events: auto;
 }
 
 .structure__legend {
@@ -9164,5 +9205,15 @@ button {
   .structure__legend {
     gap: 1px 10px;
     font-size: 10px;
+  }
+
+  /* Buttons above the hint, each on the full width available. */
+  .structure__top {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .structure__tools {
+    max-width: none;
   }
 }

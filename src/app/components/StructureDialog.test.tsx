@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { SeqDocument, createFeature, rangeSegment } from '@/core';
 
 import { editorStore } from '../state/editorStore';
-import { describeResidues } from '@/structure/describe';
+import { describePick, describeResidues } from '@/structure/describe';
 
 import { StructureDialog } from './StructureDialog';
 
@@ -12,12 +12,23 @@ const viewer = vi.hoisted(() => ({
   show: vi.fn(),
   highlight: vi.fn(),
   fit: vi.fn(),
+  frameResidues: vi.fn(),
+  setPan: vi.fn(),
+  picker: {
+    current: null as null | ((r: { name: string; number: number; plddt: number }) => void),
+  },
   resize: vi.fn(),
   dispose: vi.fn(),
 }));
 vi.mock('@/structure/viewer', () => ({
   HIGHLIGHT_COLOUR: '#e6007e',
-  createStructureViewer: () => Promise.resolve(viewer),
+  createStructureViewer: (
+    _container: HTMLElement,
+    onPick: (r: { name: string; number: number; plddt: number }) => void,
+  ) => {
+    viewer.picker.current = onPick;
+    return Promise.resolve(viewer);
+  },
 }));
 
 const ATOMS = 'ATOM  1  N   MET A   1       0.0   0.0   0.0  1.00 98.00           N\nEND\n';
@@ -113,6 +124,30 @@ describe('StructureDialog', () => {
     expect(viewer.show).toHaveBeenCalledTimes(1);
   });
 
+  it('centres on the marks, toggles pan, and labels a clicked residue without reframing', async () => {
+    stubFetch('MKG');
+    render(<StructureDialog />);
+    expect(screen.queryByRole('button', { name: 'Centre on marks' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenCalledWith([2]);
+    });
+    expect(screen.getByText(/Ctrl-drag or middle-drag to pan/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Centre on marks' }));
+    expect(viewer.frameResidues).toHaveBeenCalledWith([2]);
+    const pan = screen.getByRole('button', { name: 'Pan' });
+    expect(pan).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pan);
+    expect(viewer.setPan).toHaveBeenLastCalledWith(true);
+    expect(pan).toHaveAttribute('aria-pressed', 'true');
+    // A click on a residue: its name, number and confidence band.
+    act(() => {
+      viewer.picker.current?.({ name: 'LYS', number: 2, plddt: 91.4 });
+    });
+    expect(screen.getByText('Lys 2 · pLDDT 91, very high')).toBeInTheDocument();
+    expect(viewer.show).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps what is sent behind a disclosure that Escape closes before the panel', () => {
     render(<StructureDialog />);
     const note = screen.getByText(/Only the accession is sent to the AlphaFold DB/);
@@ -176,7 +211,7 @@ describe('StructureDialog', () => {
   });
 });
 
-describe('StructureDialog lookup', () => {
+describe('StructureDialog protein_id on open', () => {
   const bare = SeqDocument.create({
     name: 'p',
     sequence: 'ATGAAAGGGTGACCC',
@@ -188,7 +223,10 @@ describe('StructureDialog lookup', () => {
         type: 'CDS',
         name: 'hba',
         segments: [rangeSegment(0, 12)],
-        qualifiers: [{ name: 'protein_id', value: 'NP_000198.2' }],
+        qualifiers: [
+          { name: 'protein_id', value: 'NP_000198.2' },
+          { name: 'gene', value: 'HBA1' },
+        ],
       }),
     ],
   });
@@ -208,74 +246,147 @@ describe('StructureDialog lookup', () => {
     });
   });
 
-  it('fills the box on Look up, by the protein_id, and does not press Fetch', async () => {
-    const fetchMock = vi.fn((_url: string) =>
+  const hit = (sequence: string): Response =>
+    new Response(
+      JSON.stringify({
+        results: [
+          {
+            entryType: 'UniProtKB reviewed (Swiss-Prot)',
+            primaryAccession: 'P69905',
+            sequence: { value: sequence },
+          },
+        ],
+      }),
+    );
+  const urlsOf = (fetchMock: ReturnType<typeof vi.fn>): string[] =>
+    fetchMock.mock.calls.map((c) => decodeURIComponent(String((c as unknown[])[0])));
+
+  it('resolves the protein_id on open, fills the box, sends only the identifier, and does not press Fetch', async () => {
+    const fetchMock = vi.fn((_url: string) => Promise.resolve(hit('MKG')));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<StructureDialog />);
+    expect(screen.queryByRole('button', { name: 'Look up' })).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByLabelText('UniProt accession')).toHaveValue('P69905');
+    });
+    await screen.findByText(/Found P69905 \(reviewed\) from the protein_id/);
+    // One request, with the unversioned identifier: no name, no organism, no sequence.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [sent] = urlsOf(fetchMock);
+    expect(sent).toMatch(/^https:\/\/rest\.uniprot\.org\//);
+    expect(sent).toContain('NP_000198');
+    expect(sent).not.toContain('NP_000198.2');
+    for (const word of ['HBA1', 'hba', 'Homo', 'sapiens', 'MKG']) expect(sent).not.toContain(word);
+    // An accession is nothing to search by name, and Fetch is still ours.
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled();
+    expect(viewer.show).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the name search when the sequence does not match', async () => {
+    const fetchMock = vi.fn((url: string) =>
       Promise.resolve(
-        new Response(
-          JSON.stringify({
-            results: [
-              {
-                entryType: 'UniProtKB reviewed (Swiss-Prot)',
-                primaryAccession: 'P69905',
-                sequence: { value: 'MKG' },
-              },
-            ],
-          }),
-        ),
+        decodeURIComponent(url).includes('NP_000198')
+          ? hit('WWWWWWWW')
+          : new Response(JSON.stringify({ results: [] })),
       ),
     );
     vi.stubGlobal('fetch', fetchMock);
     render(<StructureDialog />);
-    expect(screen.getByLabelText('UniProt accession')).toHaveValue('hba');
-    // The name search of the opening panel is not the lookup: let it finish.
+    expect(screen.getByLabelText('UniProt accession')).toHaveValue('HBA1');
+    await screen.findByText(/No confident match.*listed by name/);
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
+      expect(urlsOf(fetchMock).some((u) => u.includes('gene:HBA1*'))).toBe(true);
     });
-    const urls = (): string[] => fetchMock.mock.calls.map((c) => decodeURIComponent(c[0]));
-    expect(urls().some((u) => u.includes('NP_000198'))).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
+    expect(screen.getByLabelText('UniProt accession')).toHaveValue('HBA1');
+    for (const u of urlsOf(fetchMock)) {
+      expect(u).not.toContain('Homo');
+      expect(u).not.toContain('WWWW');
+    }
+  });
+
+  it('waits for the identifier before the name search, and says it is looking', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<StructureDialog />);
+    expect(screen.getByText(/Looking up the protein_id/)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    act(() => {
+      answer(hit('MKG'));
+    });
     await waitFor(() => {
       expect(screen.getByLabelText('UniProt accession')).toHaveValue('P69905');
     });
-    const lookups = urls().filter((u) => u.includes('NP_000198'));
-    expect(lookups).toHaveLength(1);
-    expect(lookups[0]).toMatch(/^https:\/\/rest\.uniprot\.org\//);
-    expect(urls().every((u) => !u.includes('alphafold'))).toBe(true);
   });
 
-  it('fills nothing when the sequence does not match', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({
-              results: [
-                {
-                  entryType: 'UniProtKB reviewed (Swiss-Prot)',
-                  primaryAccession: 'P69905',
-                  sequence: { value: 'WWWWWWWW' },
-                },
+  it('falls back to the name search when UniProt cannot be reached', async () => {
+    const fetchMock = vi.fn((url: string) =>
+      decodeURIComponent(url).includes('NP_000198')
+        ? Promise.reject(new TypeError('down'))
+        : Promise.resolve(new Response(JSON.stringify({ results: [] }))),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<StructureDialog />);
+    await screen.findByText(/UniProt could not be reached.*listed by name/);
+    await waitFor(() => {
+      expect(urlsOf(fetchMock).some((u) => u.includes('gene:HBA1*'))).toBe(true);
+    });
+  });
+
+  it('stops looking when the user types', async () => {
+    const signals: AbortSignal[] = [];
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise<Response>(() => undefined);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<StructureDialog />);
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+    fireEvent.change(screen.getByLabelText('UniProt accession'), { target: { value: 'P69905' } });
+    expect(signals[0]?.aborted).toBe(true);
+    expect(screen.queryByText(/Looking up the protein_id/)).toBeNull();
+  });
+
+  it('sends nothing for a protein_id when the record has a db_xref accession', async () => {
+    const fetchMock = stubFetch('MKG');
+    act(() => {
+      editorStore.dismissStructure();
+      editorStore.openDocument(
+        SeqDocument.create({
+          name: 'q',
+          sequence: 'ATGAAAGGGTGACCC',
+          topology: 'linear',
+          features: [
+            createFeature({
+              id: 'c',
+              type: 'CDS',
+              name: 'hba',
+              segments: [rangeSegment(0, 12)],
+              qualifiers: [
+                { name: 'protein_id', value: 'NP_000198.2' },
+                { name: 'db_xref', value: 'UniProtKB/Swiss-Prot:P69905' },
               ],
             }),
-          ),
-        ),
-      ),
-    );
+          ],
+        }),
+      );
+      editorStore.setSelection({ start: 3, end: 6 });
+      editorStore.requestStructure();
+    });
     render(<StructureDialog />);
-    fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
-    await screen.findByText(/No confident match/);
-    expect(screen.getByLabelText('UniProt accession')).toHaveValue('hba');
-  });
-
-  it('says so when UniProt cannot be reached', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.reject(new TypeError('down'))),
-    );
-    render(<StructureDialog />);
-    fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
-    await screen.findByText(/UniProt could not be reached/);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('UniProt accession')).toHaveValue('P69905');
   });
 });
 
@@ -442,5 +553,16 @@ describe('describeResidues', () => {
   it('writes runs as ranges', () => {
     expect(describeResidues([12, 14, 15, 16, 20])).toBe('12, 14 to 16, 20');
     expect(describeResidues([])).toBe('');
+  });
+});
+
+describe('describePick', () => {
+  it('names the protein’s own number only when the model’s differs', () => {
+    const pick = { name: 'GLY', number: 25, plddt: 48.6 };
+    expect(describePick(pick, 0, 'very low')).toBe('Gly 25 · pLDDT 49, very low');
+    expect(describePick(pick, null, 'very low')).toBe('Gly 25 · pLDDT 49, very low');
+    expect(describePick(pick, 2, 'very low')).toBe(
+      'Gly 25 (residue 23 of this protein) · pLDDT 49, very low',
+    );
   });
 });

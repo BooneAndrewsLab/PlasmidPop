@@ -20,8 +20,8 @@ export const NCBI_ORIGIN = 'https://eutils.ncbi.nlm.nih.gov';
 export const ALPHAFOLD_ORIGIN = 'https://alphafold.ebi.ac.uk';
 
 /**
- * And UniProt (#504): searched for an accession, only when the user presses
- * Look up in the Structure panel, by an identifier or gene and organism name.
+ * And UniProt (#504): searched for an accession, from the Structure panel, by
+ * the CDS's `/protein_id` as it opens, or by the name typed.
  */
 export const UNIPROT_ORIGIN = 'https://rest.uniprot.org';
 

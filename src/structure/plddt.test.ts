@@ -1,4 +1,4 @@
-import { PLDDT_BANDS, plddtColour } from './plddt';
+import { PLDDT_BANDS, plddtBand, plddtColour } from './plddt';
 
 describe('plddtColour', () => {
   it.each([
@@ -16,5 +16,13 @@ describe('plddtColour', () => {
   });
   it('lists the bands highest first', () => {
     expect(PLDDT_BANDS.map((b) => b.from)).toEqual([90, 70, 50, 0]);
+  });
+});
+
+describe('plddtBand', () => {
+  it('names the band of a residue', () => {
+    expect(plddtBand(91.2).short).toBe('very high');
+    expect(plddtBand(70).short).toBe('low');
+    expect(plddtBand(12).short).toBe('very low');
   });
 });

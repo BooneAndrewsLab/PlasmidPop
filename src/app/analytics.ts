@@ -408,8 +408,8 @@ export const EVENTS = {
    * shown, and `fetch-failed` one that was not, named by why (`no-model`,
    * `offline`, `network`, `server`, `bad-answer`, `too-large`). Never the
    * accession, the sequence or the protein's name. `lookup` is the UniProt
-   * Look up button (#504), named by the outcome only: `found`, `none` or
-   * `failed`; never the accession, gene or organism. `suggest` is a dropdown search
+   * resolving of a `/protein_id` as the panel opens (#504), named by the outcome only: `found`, `none` or
+   * `failed`; never the accession or the identifier. `suggest` is a dropdown search
    * (the one the opening panel makes included), named by the outcome only
    * (`found`, `none` or `failed`); never the typed text.
    */

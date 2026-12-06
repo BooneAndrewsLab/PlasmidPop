@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react';
 
-import { PLDDT_BANDS } from '@/structure/plddt';
+import { PLDDT_BANDS, plddtBand } from '@/structure/plddt';
 import { normaliseAccession } from '@/structure/accession';
 import {
   type AlphaFoldModel,
@@ -14,10 +14,11 @@ import {
   fetchModelFile,
   fetchPrediction,
 } from '@/structure/alphafold';
-import { describeResidues } from '@/structure/describe';
+import { type PickedResidue, describePick, describeResidues } from '@/structure/describe';
 import {
   SUGGEST_DEBOUNCE_MS,
   type Suggestion,
+  identifierQuery,
   lookupAccession,
   rankSuggestions,
   suggestAccessions,
@@ -35,8 +36,9 @@ import { useEditorState } from '../state/useEditorStore';
  * Protein structure (#363, item 304): the AlphaFold DB model of the selected
  * CDS or of a protein document, from a UniProt accession typed or read from
  * a `db_xref`, drawn by 3Dmol.js with the selected residues marked. Only the
- * accession is sent to EBI, and only when Fetch is pressed; the feature's own
- * name goes to UniProt for the list of entries as the panel opens.
+ * accession is sent to EBI, and only when Fetch is pressed. As the panel
+ * opens, UniProt is asked for the accession of the CDS's `/protein_id` (the
+ * identifier only), else for the list of entries named like the feature.
  */
 export function StructureDialog() {
   const { structureDialog } = useEditorState();
@@ -54,7 +56,6 @@ function StructurePanel() {
   const [typed, setTyped] = useState(target?.accession ?? target?.searchText ?? '');
   const [organismFirst, setOrganismFirst] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [looking, setLooking] = useState(false);
   const [lookupNote, setLookupNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<{
@@ -63,6 +64,8 @@ function StructurePanel() {
     readonly pdb: string;
   } | null>(null);
   const [showMarks, setShowMarks] = useState(true);
+  const [pan, setPan] = useState(false);
+  const [picked, setPicked] = useState<PickedResidue | null>(null);
   const [sentOpen, setSentOpen] = useState(false);
   const sentOpenNow = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
@@ -73,7 +76,7 @@ function StructurePanel() {
   const opening = useRef(true);
   const viewer = useRef<StructureViewer | null>(null);
   const abort = useRef<AbortController | null>(null);
-  const lookAbort = useRef<AbortController | null>(null);
+  const resolveAbort = useRef<AbortController | null>(null);
   const suggestAbort = useRef<AbortController | null>(null);
   const [suggestions, setSuggestions] = useState<{
     readonly query: string;
@@ -119,7 +122,7 @@ function StructurePanel() {
   useEffect(
     () => () => {
       abort.current?.abort();
-      lookAbort.current?.abort();
+      resolveAbort.current?.abort();
       suggestAbort.current?.abort();
       viewer.current?.dispose();
       viewer.current = null;
@@ -140,7 +143,9 @@ function StructurePanel() {
     const container = holder.current;
     void (async () => {
       try {
-        viewer.current ??= await createStructureViewer(container);
+        viewer.current ??= await createStructureViewer(container, (residue) => {
+          setPicked(residue);
+        });
         if (!run.live) return;
         // Showing a model frames it; hiding or showing the marks must not.
         if (shown.current !== loaded.pdb) {
@@ -156,6 +161,62 @@ function StructurePanel() {
       run.live = false;
     };
   }, [loaded, marked, showMarks]);
+
+  // The CDS's /protein_id, when the record names no accession: resolved as
+  // the panel opens (the identifier only; a gene name and organism are never
+  // sent), the name search waiting for the answer. The box is filled, Fetch
+  // stays a press.
+  const resolveId =
+    target !== null &&
+    target.accession === null &&
+    target.hints.proteinId !== null &&
+    identifierQuery(target.hints.proteinId) !== null
+      ? target.hints.proteinId
+      : null;
+  const [resolving, setResolving] = useState(resolveId !== null);
+  // The panel is modal: the protein it opened with is the one to check against.
+  const [opened] = useState(target);
+  useEffect(() => {
+    const now = opened;
+    if (resolveId === null || now === null) return;
+    const controller = new AbortController();
+    resolveAbort.current = controller;
+    void (async () => {
+      try {
+        const outcome = await lookupAccession(
+          now.protein,
+          { proteinId: resolveId, gene: null, organism: null },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        analytics.track('structure', 'lookup', outcome.kind === 'found' ? 'found' : 'none');
+        if (outcome.kind === 'found') {
+          setTyped(outcome.accession);
+          setLookupNote(
+            `Found ${outcome.accession} (${outcome.reviewed ? 'reviewed' : 'unreviewed'}) from the protein_id; its sequence matches this protein. Press Fetch to show it.`,
+          );
+        } else {
+          setLookupNote(
+            `${outcome.reason.replace(/ Type the accession.*$/, '')} Entries are listed by name instead.`,
+          );
+        }
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return;
+        analytics.track('structure', 'lookup', 'failed');
+        setLookupNote(
+          `${e instanceof StructureError ? e.message : 'UniProt could not be searched.'} Entries are listed by name instead.`,
+        );
+      } finally {
+        if (resolveAbort.current === controller) {
+          resolveAbort.current = null;
+          setResolving(false);
+        }
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [resolveId, opened]);
 
   const model = loaded?.model ?? null;
   const match = loaded?.match ?? null;
@@ -175,6 +236,7 @@ function StructurePanel() {
       if (controller.signal.aborted) return;
       setLoaded({ model: found, match: matched, pdb });
       setShowMarks(true);
+      setPicked(null);
       setLookupNote(null);
       analytics.track('structure', 'fetch');
     } catch (e) {
@@ -197,6 +259,7 @@ function StructurePanel() {
   const recordOrganism = target?.hints.organism ?? null;
   const organism = organismFirst ? recordOrganism : null;
   useEffect(() => {
+    if (resolving) return;
     if (suggestKey === null) {
       suggestAbort.current?.abort();
       return;
@@ -243,7 +306,7 @@ function StructurePanel() {
     return () => {
       clearTimeout(timer);
     };
-  }, [suggestKey, typed, suggestions?.query, proteinLength, target]);
+  }, [resolving, suggestKey, typed, suggestions?.query, proteinLength, target]);
 
   const items = useMemo(
     () =>
@@ -281,44 +344,6 @@ function StructurePanel() {
       e.preventDefault();
       e.stopPropagation();
       setListOpen(false);
-    }
-  };
-
-  const canLookUp =
-    target !== null &&
-    (target.hints.proteinId !== null ||
-      (target.hints.gene !== null && target.hints.organism !== null));
-
-  // Only on the button: the protein_id and organism never go out unasked. Fills the box,
-  // never presses Fetch.
-  const lookUp = async (): Promise<void> => {
-    if (target === null || looking) return;
-    lookAbort.current?.abort();
-    const controller = new AbortController();
-    lookAbort.current = controller;
-    setLooking(true);
-    setLookupNote(null);
-    setError(null);
-    try {
-      const outcome = await lookupAccession(target.protein, target.hints, {
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      analytics.track('structure', 'lookup', outcome.kind === 'found' ? 'found' : 'none');
-      if (outcome.kind === 'found') {
-        setTyped(outcome.accession);
-        setLookupNote(
-          `Found ${outcome.accession} (${outcome.reviewed ? 'reviewed' : 'unreviewed'}); its sequence matches this protein. Press Fetch to show it.`,
-        );
-      } else {
-        setLookupNote(outcome.reason);
-      }
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') return;
-      analytics.track('structure', 'lookup', 'failed');
-      setLookupNote(e instanceof StructureError ? e.message : 'UniProt could not be searched.');
-    } finally {
-      if (lookAbort.current === controller) setLooking(false);
     }
   };
 
@@ -402,6 +427,10 @@ function StructurePanel() {
                     aria-invalid={invalid}
                     onChange={(e) => {
                       opening.current = false;
+                      // Typing is an answer of its own: the lookup stops.
+                      resolveAbort.current?.abort();
+                      resolveAbort.current = null;
+                      setResolving(false);
                       setTyped(e.target.value);
                       setListOpen(false);
                       setError(null);
@@ -468,18 +497,6 @@ function StructurePanel() {
               >
                 {busy ? 'Fetching…' : 'Fetch'}
               </button>
-              {canLookUp && (
-                <button
-                  type="button"
-                  className="button"
-                  disabled={looking || busy}
-                  onClick={() => {
-                    void lookUp();
-                  }}
-                >
-                  {looking ? 'Looking up…' : 'Look up'}
-                </button>
-              )}
               {recordOrganism !== null && (
                 <label className="toggle structure__organism">
                   <input
@@ -504,6 +521,8 @@ function StructurePanel() {
                 </p>
               ) : error !== null ? (
                 <p>{error}</p>
+              ) : resolving ? (
+                <p>Looking up the protein_id at UniProt…</p>
               ) : lookupNote !== null ? (
                 <p>{lookupNote}</p>
               ) : searching ? (
@@ -532,7 +551,7 @@ function StructurePanel() {
                 aria-label={
                   model === null
                     ? undefined
-                    : `3D model ${model.entryId}, coloured by confidence. Drag to turn it, scroll to zoom.`
+                    : `3D model ${model.entryId}, coloured by confidence. Drag to turn it, Ctrl-drag to pan, scroll to zoom, click a residue to centre on it.`
                 }
               />
               {model === null ? (
@@ -543,27 +562,67 @@ function StructurePanel() {
                 </p>
               ) : (
                 <>
-                  <div className="structure__tools">
-                    <button
-                      type="button"
-                      className="button button--small"
-                      onClick={() => {
-                        viewer.current?.fit();
-                      }}
-                    >
-                      Reset view
-                    </button>
-                    {marked.length > 0 && (
+                  <div className="structure__top">
+                    <div className="structure__hint">
+                      <p>
+                        Drag to rotate, Ctrl-drag or middle-drag to pan, scroll to zoom, click a
+                        residue to centre on it.
+                      </p>
+                      {picked !== null && (
+                        <p className="structure__picked" role="status">
+                          {describePick(
+                            picked,
+                            match?.kind === 'match' ? match.offset : null,
+                            plddtBand(picked.plddt).short,
+                          )}
+                        </p>
+                      )}
+                    </div>
+                    <div className="structure__tools">
                       <button
                         type="button"
                         className="button button--small"
                         onClick={() => {
-                          setShowMarks(!showMarks);
+                          viewer.current?.fit();
                         }}
                       >
-                        {showMarks ? 'Hide marks' : 'Show marks'}
+                        Reset view
                       </button>
-                    )}
+                      {marked.length > 0 && (
+                        <button
+                          type="button"
+                          className="button button--small"
+                          onClick={() => {
+                            viewer.current?.frameResidues(marked);
+                          }}
+                        >
+                          Centre on marks
+                        </button>
+                      )}
+                      {marked.length > 0 && (
+                        <button
+                          type="button"
+                          className="button button--small"
+                          onClick={() => {
+                            setShowMarks(!showMarks);
+                          }}
+                        >
+                          {showMarks ? 'Hide marks' : 'Show marks'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="button button--small button--toggle"
+                        aria-pressed={pan}
+                        data-tip="While on, dragging moves the model instead of turning it"
+                        onClick={() => {
+                          viewer.current?.setPan(!pan);
+                          setPan(!pan);
+                        }}
+                      >
+                        Pan
+                      </button>
+                    </div>
                   </div>
                   <ul
                     className="structure__legend"
@@ -592,13 +651,13 @@ function StructurePanel() {
             <div id="structure-privacy" className="structure__sent" hidden={!sentOpen}>
               <p>
                 {target.accession === null
-                  ? 'This record names no UniProt accession, so the box starts with the feature’s own name (its /gene, else /product, else its name). As the panel opens, that name (with the /product, while the box is unedited) goes to UniProt (rest.uniprot.org) to list matching entries; so do the words you type, from three characters. '
+                  ? 'This record names no UniProt accession, so the box starts with the feature’s own name (its /gene, else /product, else its name). As the panel opens, that name (with the /product, while the box is unedited) goes to UniProt (rest.uniprot.org) to list matching entries unless the protein_id finds the entry; so do the words you type, from three characters. '
                   : 'The accession is from the record’s db_xref, so opening the panel sent nothing. As you type a name (three characters or more), the words you typed go to UniProt (rest.uniprot.org) to list matching entries. '}
                 Only the accession is sent to the AlphaFold DB (alphafold.ebi.ac.uk), when you press
                 Fetch. The sequence never leaves your browser, and the organism only ranks the list
                 here.
-                {canLookUp &&
-                  ' Look up sends UniProt only the record’s protein_id, or its gene name and organism, and fills the box only if the sequence there matches.'}
+                {resolveId !== null &&
+                  ' The record’s protein_id (the identifier only, never its organism) goes to UniProt as the panel opens, and fills the box only if the sequence there matches.'}
               </p>
             </div>
           </>

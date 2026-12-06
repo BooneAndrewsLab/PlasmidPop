@@ -12,3 +12,26 @@ export function describeResidues(residues: readonly number[]): string {
   }
   return parts.join(', ');
 }
+
+/** A residue picked in the view, as the viewer reports it (the model's own numbering). */
+export interface PickedResidue {
+  /** Three-letter residue name as the model file has it, e.g. `GLY`. */
+  readonly name: string;
+  readonly number: number;
+  /** pLDDT, the B-factor of an AlphaFold file. */
+  readonly plddt: number;
+}
+
+/**
+ * The label of a picked residue: its name and number, the protein's own
+ * number when the model's differs (`offset` is the model number less the
+ * protein's; `null` when the two cannot be matched), and its confidence.
+ */
+export function describePick(pick: PickedResidue, offset: number | null, band: string): string {
+  const name = pick.name.charAt(0).toUpperCase() + pick.name.slice(1).toLowerCase();
+  const own =
+    offset === null || offset === 0
+      ? ''
+      : ` (residue ${String(pick.number - offset)} of this protein)`;
+  return `${name} ${String(pick.number)}${own} · pLDDT ${pick.plddt.toFixed(0)}, ${band}`;
+}

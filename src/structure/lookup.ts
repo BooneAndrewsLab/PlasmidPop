@@ -1,10 +1,10 @@
 /**
  * Finding a UniProt accession for the Structure panel (#504, item 304). The
- * third request the app can make to a third party, and only on an explicit
- * press of Look up: `https://rest.uniprot.org`, which answers a browser
+ * third request the app can make to a third party, made as the panel opens
+ * for a CDS with a `/protein_id` (the identifier only): `https://rest.uniprot.org`, which answers a browser
  * directly (`Access-Control-Allow-Origin: *`, checked 2026-12-05). What is
- * sent is an identifier (the CDS's `/protein_id`) or a name (its `/gene`
- * and the record's organism) in the query string, never a sequence, no
+ * sent is the CDS's `/protein_id` (the panel gives no gene or organism to
+ * the lookup, though it can search by them) in the query string, never a sequence, no
  * cookies (`credentials: 'omit'`) and no referrer.
  *
  * A candidate is taken only if its UniProt sequence is the CDS's protein by
