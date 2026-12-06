@@ -405,7 +405,7 @@ export const EVENTS = {
   /**
    * The Structure panel (#363, item 304): `open` is the panel opened from a
    * CDS or a protein document (named `cds`, `protein` or `menu`), `fetch` a model
-   * shown, and `fetch-failed` one that was not, named by why (`no-model`,
+   * shown, `cached` one opened from this browser's copy (#502), and `fetch-failed` one that was not, named by why (`no-model`,
    * `offline`, `network`, `server`, `bad-answer`, `too-large`). Never the
    * accession, the sequence or the protein's name. `lookup` is the UniProt
    * resolving of a `/protein_id` as the panel opens (#504), named by the outcome only: `found`, `none` or
@@ -413,7 +413,7 @@ export const EVENTS = {
    * (the one the opening panel makes included), named by the outcome only
    * (`found`, `none` or `failed`); never the typed text.
    */
-  structure: ['open', 'fetch', 'fetch-failed', 'lookup', 'suggest'],
+  structure: ['open', 'fetch', 'cached', 'fetch-failed', 'lookup', 'suggest'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export type EventCategory = keyof typeof EVENTS;

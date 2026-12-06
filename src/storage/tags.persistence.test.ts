@@ -387,7 +387,7 @@ describe('coming up from the versions before tags (#491)', () => {
       ['in', ['Cloning series']],
       ['plain', undefined],
     ]);
-    expect(t.db.verno).toBe(17);
+    expect(t.db.verno).toBe(18);
     // Gone from both tables, not just ignored.
     for (const id of ['in', 'plain', 'blank']) {
       expect(Object.keys((await t.db.documents.get(id)) ?? {})).not.toContain('folder');

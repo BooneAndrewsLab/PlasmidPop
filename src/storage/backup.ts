@@ -32,6 +32,8 @@ export interface BackupManifest {
 }
 
 /** The stores besides documents, and the field that says which of two rows is newer (if any). */
+// Listed by name on purpose: `structureCache` (#502, public AlphaFold models
+// that can be fetched again) is not the user's data and is not in a backup.
 const TABLES = [
   { name: 'shelf', stamp: 'updatedAt' },
   { name: 'enzymeSets', stamp: 'importedAt' },

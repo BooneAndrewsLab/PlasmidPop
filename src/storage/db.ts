@@ -302,6 +302,34 @@ export interface StoredMyPart {
   readonly addedAt: number;
 }
 
+/**
+ * An AlphaFold model seen once (#502, item 304): the prediction record's
+ * fields and the PDB text the viewer loads. Third-party public data only,
+ * never the user's sequence; kept out of backups and the document list.
+ */
+export interface StoredStructureModel {
+  /** `accession|entryId`: one row per model version. */
+  readonly id: string;
+  readonly accession: string;
+  readonly entryId: string;
+  /** The parsed prediction record (what `parsePrediction` returns). */
+  readonly model: {
+    readonly accession: string;
+    readonly entryId: string;
+    readonly sequence: string;
+    readonly uniprotStart: number;
+    readonly pdbUrl: string;
+    readonly description: string | null;
+    readonly organism: string | null;
+  };
+  readonly pdb: string;
+  /** Characters of the PDB text, which is ASCII: its size in bytes. */
+  readonly size: number;
+  readonly storedAt: number;
+  /** When it was last opened; the oldest is evicted first. */
+  readonly lastUsedAt: number;
+}
+
 export class PlasmidPopDb extends Dexie {
   declare documents: EntityTable<StoredDocument, 'id'>;
   /** A small row per document for listing them without their text (item 111). */
@@ -322,6 +350,8 @@ export class PlasmidPopDb extends Dexie {
   declare codonTables: EntityTable<StoredCodonTable, 'id'>;
   /** The user's own parts for Detect features (#210), a row each. */
   declare myParts: EntityTable<StoredMyPart, 'id'>;
+  /** AlphaFold models fetched before (#502): a cache, not user data. */
+  declare structureCache: EntityTable<StoredStructureModel, 'id'>;
 
   constructor(name = 'plasmidpop') {
     super(name);
@@ -470,6 +500,11 @@ export class PlasmidPopDb extends Dexie {
             });
         }
       });
+    // Version 18 adds the cache of fetched AlphaFold models (#502). A new
+    // table only, so no upgrade step and no row of any other table changes.
+    this.version(18).stores({
+      structureCache: 'id, accession, lastUsedAt',
+    });
   }
 }
 
