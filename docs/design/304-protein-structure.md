@@ -174,8 +174,7 @@ residues of the selection.
   accession, a sequence or a protein name.
 - **Where it lives**: a Structure… button under a selected CDS (or any
   feature of a protein document) in the feature list, and File ▸ Protein
-  structure…. The panel is modal and reads the selection as it was when it
-  opened; select residues, then open it.
+  structure…. The panel is a dock beside the editor (#503, below).
 
 ## Model cache (#502)
 
@@ -210,5 +209,70 @@ lastUsedAt`), a new table with no upgrade step. `src/storage/structureCache.ts`
   cached, the existing "You are offline" message stays.
 - **Analytics**: `structure / cached` (a model opened from the copy); no
   accession.
-- Marking an edit (a mutation made in the editor) rather than the
-  selection, and a live update of the marks while the panel is open.
+
+## Changed residues, a live panel, local context (#503)
+
+- **What "unedited" means**: the model's sequence, not the document's undo
+  history. `matchModel` already compares the protein with the model and lists
+  the differing residues (same length, at most 2 % of them); `changedResidues`
+  only adds the amino acid each side has (`Ala78Val`: model, protein's own
+  number, protein). The history would need the CDS to be tracked through
+  edits that move it, and says nothing about a protein opened as it is; the
+  model is what the panel already trusts. The cost: a natural variant that
+  differs from the UniProt entry is marked too, which the guide says.
+  Insertions, deletions and frameshifts change the length, so `matchModel`
+  refuses them and nothing is mapped (the panel says the residues cannot be
+  matched); a prefix/suffix alignment was not built. Reverse-strand,
+  multi-segment and origin-spanning CDSs go through `translateCds` as before
+  (tested on an edited two-segment CDS on each strand).
+- **Colour**: green `#00a651` (`CHANGED_COLOUR`), because the pLDDT bands use
+  blue, light blue, yellow and orange and the selection is magenta. Where a
+  residue is both selected and changed, green wins. Legend entry "Differs from
+  the model"; the status strip names up to six ("Differs from the model
+  (green): Arg2Lys, ...") and then "and N more". Hide marks hides both.
+- **Live, as a dock, not a modal.** The dialog was already a pure function of
+  the editor state (target, marks, match were `useMemo`s over the document and
+  selection), it was only modal, so nothing could change under it. Making it a
+  dock was cheap: the backdrop no longer dims or takes the pointer
+  (`pointer-events: none`), the panel is a 38 rem column on the right at full
+  height with `aria-modal="false"`, the editor shortcuts work again, and an
+  Escape from an element outside the panel is left to the editor. A "Re-read
+  selection" button was rejected: it would sit on a modal that hides the
+  editor, and a stale view the user must remember to refresh is the failure to
+  avoid. Under 600 px the dock fills the screen and is modal as before (no room
+  beside the editor), the one case where the marks cannot change under it.
+  Details: the loaded model keeps only the model and file; the match is derived
+  from the current protein, so editing the CDS re-compares at once. When the
+  selection leaves every CDS the last target is kept (no empty panel after a
+  click on bare DNA) but shown without marks, with a plain note in the head and
+  status strip. A different CDS selected is compared with the loaded model
+  and, if it is another protein, says so. It does not refetch.
+- **Local context** (`src/structure/context.ts`, pure TS): pLDDT is the
+  B-factor; exposure is the Shrake-Rupley accessible surface (128 golden-spiral
+  points, 1.4 Å probe, Bondi radii C 1.70 N 1.55 O 1.52 S 1.80, heavy atoms as
+  AlphaFold files have them) of the residue over the amino acid's theoretical
+  maximum (Tien et al. 2013), banded buried < 20 %, partly exposed < 50 %,
+  else exposed. A neighbour-count proxy was not used because the exact value
+  for one residue costs one pass over the atoms. Neighbours: residues, except
+  the two next in sequence, with any atom within 5 Å of a side-chain atom
+  (glycine: its alpha carbon). The change in words uses Zamyatnin volumes
+  (similar under 10 Å3, slightly under 30, much from 60), charge at pH 7
+  (D, E negative; K, R positive; H neutral) and Kyte-Doolittle (similar under
+  1). Shown as a block under the view, a row of fixed height (9.6 em, 13.5 em
+  under 600 px) so a click moves nothing, headed by the caveat "Context only:
+  the model shows the unchanged fold, and this does not predict the effect of
+  the mutation". No ΔΔG, no server call, no "damaging" ranking.
+- **Validation**: unit tests on a hand-made fragment (known neighbours, an
+  isolated atom's full sphere, a fully ringed atom's zero, a residue wrapped by
+  14 others buried). Against Biopython `ShrakeRupley` (2000 points) on 45
+  random atoms of mixed elements: total 843.0 against 852.9 Å2, a 10-atom
+  subset 205.4 against 208.1 (1 %, the sampling error of 128 points). No real
+  AlphaFold file is committed: the one-off check of a real model was done in
+  the browser (below), since the AlphaFold files host answered a command-line
+  fetch with 403 and the fix would have been to spoof a browser.
+- **Time**: measured under Node on synthetic protein-density models: 400
+  residues, parse 10 ms, one residue's context 2 to 11 ms; 3000 residues
+  (24 000 atoms), parse 63 ms once per loaded model, context 9 to 10 ms. Under
+  the 50 ms line for a typical protein and a click, so no worker; the 3000
+  residue parse is the one place that crosses it, once, at load.
+- **Analytics**: none added (the existing `fetch` and `cached` events cover it).

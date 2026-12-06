@@ -93,7 +93,6 @@ export function useViewShortcuts(): void {
         state.comparison !== null ||
         state.newDialog ||
         state.ncbiDialog ||
-        state.structureDialog ||
         state.verifyDialog ||
         state.keysDialog
       )

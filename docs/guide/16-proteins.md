@@ -130,7 +130,9 @@ AlphaFold DB predicts for the protein, with the residues you selected marked.
 
 1. Select the CDS, or the bases of the codons that interest you (a point
    mutant's site, say), then open the panel. For a protein document, select
-   the residues. The panel reads the selection as it is when it opens.
+   the residues. The panel sits beside the editor and does not block it: select
+   something else, or edit the sequence, and the marks follow (below). On a
+   phone it fills the screen instead, so choose first.
 2. The **UniProt accession** is filled in when the feature has a `db_xref`
    such as `UniProtKB/Swiss-Prot:P69905`; otherwise type one (`P69905`; a
    non-canonical isoform is refused), or type a gene or protein name. Without
@@ -195,11 +197,39 @@ keep them (a private window) just fetches each time.
 
 **Which residues are marked.** Those of the selected codons (read as the
 translation under the CDS reads them, on either strand, across a join or the
-origin), in magenta. They are marked only when the model's sequence is your
-protein: identical, or differing by a few substitutions, which the panel
-names (a point mutant is the case it is for). If the length differs, or the
-protein is not the model's, the panel says so and marks nothing rather than
-mark the wrong residue. Selecting the whole protein marks nothing.
+origin), in magenta, and the residues your protein has changed, in green. The
+panel stays open beside the editor and reads the document as it is now, so the
+marks follow the selection and your edits; if the selection leaves every CDS,
+the last protein stays in view with no marks, and the panel says so, rather
+than keep marks that no longer describe the selection. They are marked only
+when the model's sequence is your protein: identical, or differing by a few
+substitutions. If the length differs, or the protein is not the model's, the
+panel says so and marks nothing rather than mark the wrong residue. Selecting
+the whole protein marks nothing.
+
+**Marking a mutant.** The model's sequence (what UniProt has) is taken as the
+unedited protein. Where your CDS translates to a different amino acid, the
+residue is green, the legend says "Differs from the model", and the line above
+the view names it as `Ala78Val`: the model's amino acid, the residue number in
+your protein, yours (a fragment model adds its own number). A point mutant, or
+a few of them (up to 2 % of the length), is what this covers. An insertion, a
+deletion or a frameshift changes the length, so the protein no longer lines up
+with the model and the panel marks nothing; it cannot say which residues moved.
+A natural variant that differs from the UniProt entry is marked the same way:
+the comparison is with the model, not with your earlier edits.
+
+**The context block.** Under the view, for the residue you clicked (else the
+first changed residue, else a single selected residue): its pLDDT; how exposed
+it is, as the share of its surface a water-sized probe can reach (buried under
+20 %, partly exposed under 50 %, else exposed); the residues within 5 Å of its
+side chain (not its two sequence neighbours; the first twelve are named); and,
+for a changed residue, whether the new amino acid is larger or smaller, how its
+charge changes (histidine counted as neutral) and whether it is more
+hydrophobic or hydrophilic on the Kyte-Doolittle scale. It is worked out in
+your browser from the model's coordinates; nothing is sent. It is context and
+not a prediction: the model shows the unchanged fold, the numbers describe that
+fold, and nothing here says whether the mutant folds, is stable or works. There
+is no stability value and no ranking of mutations as harmful.
 
 **What it is for.** It is a map of where things sit in the folded protein,
 which helps with a few bench decisions:
@@ -217,8 +247,8 @@ which helps with a few bench decisions:
   buried hydrophobic residue changed to a charged one.
 
 **What it cannot tell you.** The model is the wild-type protein. It does not
-predict what your mutation does: a point mutant folds in the model exactly as
-the wild type does, and AlphaFold-type predictors are not reliable at showing
+predict what your mutation does, and neither do the marks or the context block:
+a point mutant folds in the model exactly as the wild type does, and AlphaFold-type predictors are not reliable at showing
 the effect of one substitution. It is weak for disordered regions, complexes,
 ligands and multimers, and it needs a UniProt entry, so a synthetic or heavily
 engineered protein may have none. Treat it as context for a decision, not as

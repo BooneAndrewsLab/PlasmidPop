@@ -11,6 +11,7 @@ import { StructureDialog } from './StructureDialog';
 
 vi.mock('@/structure/viewer', () => ({
   HIGHLIGHT_COLOUR: '#e6007e',
+  CHANGED_COLOUR: '#00a651',
   createStructureViewer: () =>
     Promise.resolve({
       show: vi.fn(),

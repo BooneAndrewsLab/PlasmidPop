@@ -16,6 +16,13 @@ import {
   isAlphaFoldFileUrl,
 } from '@/structure/alphafold';
 import { getCachedModel, putCachedModel } from '@/storage';
+import {
+  type ParsedModel,
+  contextLines,
+  parseModel,
+  residueContext,
+  substitutionName,
+} from '@/structure/context';
 import { type PickedResidue, describePick, describeResidues } from '@/structure/describe';
 import {
   SUGGEST_DEBOUNCE_MS,
@@ -26,9 +33,20 @@ import {
   suggestAccessions,
   suggestQuery,
 } from '@/structure/lookup';
-import { type ModelMatch, matchModel, toModelResidues } from '@/structure/residues';
+import {
+  type ChangedResidue,
+  type ModelMatch,
+  changedResidues,
+  matchModel,
+  toModelResidues,
+} from '@/structure/residues';
 import { type StructureTarget, structureTarget } from '@/structure/target';
-import { HIGHLIGHT_COLOUR, type StructureViewer, createStructureViewer } from '@/structure/viewer';
+import {
+  CHANGED_COLOUR,
+  HIGHLIGHT_COLOUR,
+  type StructureViewer,
+  createStructureViewer,
+} from '@/structure/viewer';
 
 import { analytics } from '../analytics';
 import { editorStore } from '../state/editorStore';
@@ -41,6 +59,11 @@ import { useEditorState } from '../state/useEditorStore';
  * accession is sent to EBI, and only when Fetch is pressed. As the panel
  * opens, UniProt is asked for the accession of the CDS's `/protein_id` (the
  * identifier only), else for the list of entries named like the feature.
+ *
+ * The panel is a dock beside the editor, not a modal (#503): the selection and
+ * the sequence stay live behind it, and everything shown is derived from the
+ * document as it is now (the marks, the changed residues, how the protein
+ * matches the model), so nothing goes stale. On a phone it fills the screen.
  */
 export function StructureDialog() {
   const { structureDialog } = useEditorState();
@@ -50,11 +73,18 @@ export function StructureDialog() {
 function StructurePanel() {
   const { history, selection, selectedFeatureId } = useEditorState();
   const doc = history?.present ?? null;
-  // The panel is modal, so what was selected when it opened stays selected.
-  const target = useMemo<StructureTarget | null>(
+  // The marks follow the document: the selection and the sequence are read
+  // as they are now. When the selection leaves every CDS the panel keeps the
+  // last protein it had, shown without marks and saying so, never with marks
+  // that no longer describe the selection.
+  const live = useMemo<StructureTarget | null>(
     () => (doc === null ? null : structureTarget(doc, selection, selectedFeatureId)),
     [doc, selection, selectedFeatureId],
   );
+  const [lastTarget, setLastTarget] = useState(live);
+  if (live !== null && live !== lastTarget) setLastTarget(live);
+  const target = live ?? lastTarget;
+  const held = live === null && target !== null;
   const [typed, setTyped] = useState(target?.accession ?? target?.searchText ?? '');
   const [organismFirst, setOrganismFirst] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -62,7 +92,6 @@ function StructurePanel() {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<{
     readonly model: AlphaFoldModel;
-    readonly match: ModelMatch;
     readonly pdb: string;
     /** From this browser's copy of the model, not from the AlphaFold DB (#502). */
     readonly cached: boolean;
@@ -74,6 +103,7 @@ function StructurePanel() {
   const sentOpenNow = useRef(false);
   const holder = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const shown = useRef<string | null>(null);
   // The search of the prefilled name as the panel opens does not wait.
@@ -103,6 +133,17 @@ function StructurePanel() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
+      // The panel stays beside a live editor: an Escape pressed there is the
+      // editor's, not ours.
+      const at = e.target;
+      if (
+        at instanceof Node &&
+        at !== document.body &&
+        at !== document.documentElement &&
+        at !== document &&
+        !panel.current?.contains(at)
+      )
+        return;
       // The note of what is sent closes first, the panel on the next press.
       if (sentOpenNow.current) setSent(false);
       else editorStore.dismissStructure();
@@ -136,10 +177,47 @@ function StructurePanel() {
 
   // The viewer is made (and its chunk fetched) when a model is loaded, not
   // before; its box is laid out from the start, so 3Dmol sizes itself to it.
+  const model = loaded?.model ?? null;
+  const match = useMemo<ModelMatch | null>(
+    () => (model === null || target === null ? null : matchModel(target.protein, model)),
+    [model, target],
+  );
+  const changed = useMemo<readonly ChangedResidue[]>(
+    () =>
+      model === null || target === null || match === null || held
+        ? []
+        : changedResidues(target.protein, match, model),
+    [model, target, match, held],
+  );
   const marked = useMemo(
     () =>
-      loaded === null || target === null ? [] : toModelResidues(loaded.match, target.residues),
-    [loaded, target],
+      match === null || target === null || held ? [] : toModelResidues(match, target.residues),
+    [match, target, held],
+  );
+  const changedModel = useMemo(
+    () =>
+      match === null
+        ? []
+        : toModelResidues(
+            match,
+            changed.map((c) => c.number),
+          ),
+    [match, changed],
+  );
+  const offset = match?.kind === 'match' ? match.offset : null;
+  const parsed = useMemo(() => (loaded === null ? null : parseModel(loaded.pdb)), [loaded]);
+  // The residue the context block is about: the one clicked, else the first
+  // the edit changed, else a single selected residue.
+  const subject =
+    picked?.number ?? changedModel[0] ?? (marked.length === 1 ? marked[0] : undefined);
+  const subjectChange =
+    subject === undefined || offset === null
+      ? null
+      : (changed.find((c) => c.number + offset === subject) ?? null);
+  const context = useMemo(
+    () =>
+      parsed === null || subject === undefined ? null : contextFor(parsed, subject, subjectChange),
+    [parsed, subject, subjectChange],
   );
   useEffect(() => {
     if (loaded === null || holder.current === null) return;
@@ -156,7 +234,7 @@ function StructurePanel() {
           viewer.current.show(loaded.pdb);
           shown.current = loaded.pdb;
         }
-        viewer.current.highlight(showMarks ? marked : []);
+        viewer.current.highlight(showMarks ? marked : [], showMarks ? changedModel : []);
       } catch {
         if (run.live) setError('The 3D viewer could not start (is WebGL available?).');
       }
@@ -164,7 +242,7 @@ function StructurePanel() {
     return () => {
       run.live = false;
     };
-  }, [loaded, marked, showMarks]);
+  }, [loaded, marked, changedModel, showMarks]);
 
   // The CDS's /protein_id, when the record names no accession: resolved as
   // the panel opens (the identifier only; a gene name and organism are never
@@ -222,8 +300,6 @@ function StructurePanel() {
     };
   }, [resolveId, opened]);
 
-  const model = loaded?.model ?? null;
-  const match = loaded?.match ?? null;
   const accession = normaliseAccession(typed);
 
   const fetchModel = async (refresh = false): Promise<void> => {
@@ -241,7 +317,6 @@ function StructurePanel() {
         if (controller.signal.aborted) return;
         setLoaded({
           model: copy.model,
-          match: matchModel(target.protein, copy.model),
           pdb: copy.pdb,
           cached: true,
         });
@@ -253,9 +328,8 @@ function StructurePanel() {
       }
       const found = await fetchPrediction(accession, { signal: controller.signal });
       const pdb = await fetchModelFile(found, { signal: controller.signal });
-      const matched = matchModel(target.protein, found);
       if (controller.signal.aborted) return;
-      setLoaded({ model: found, match: matched, pdb, cached: false });
+      setLoaded({ model: found, pdb, cached: false });
       void putCachedModel(found, pdb);
       setShowMarks(true);
       setPicked(null);
@@ -374,9 +448,10 @@ function StructurePanel() {
   return (
     <div className="dialog-backdrop dialog-backdrop--structure">
       <div
+        ref={panel}
         className="dialog structure"
         role="dialog"
-        aria-modal="true"
+        aria-modal="false"
         aria-labelledby="structure-title"
         aria-describedby={target === null ? undefined : 'structure-privacy'}
       >
@@ -387,8 +462,10 @@ function StructurePanel() {
           {target !== null && (
             <p className="structure__target">
               {target.label}: {String(target.protein.length)} residues
-              {target.residues.length > 0 &&
-                `, residues ${describeResidues(target.residues)} selected`}
+              {held
+                ? '; the selection is outside this protein, so nothing is marked'
+                : target.residues.length > 0 &&
+                  `, residues ${describeResidues(target.residues)} selected`}
             </p>
           )}
           <div className="structure__head-actions">
@@ -555,7 +632,8 @@ function StructurePanel() {
                 <p role={match.kind === 'mismatch' ? 'alert' : undefined}>
                   <strong>{model.entryId}</strong>
                   {model.description !== null && `: ${model.description}`}
-                  {model.organism !== null && ` (${model.organism})`}. {matchNote(match, target)}
+                  {model.organism !== null && ` (${model.organism})`}.{' '}
+                  {matchNote(match, target, changed, offset ?? 0, held)}
                   {loaded?.cached === true && (
                     <>
                       {' '}
@@ -626,18 +704,18 @@ function StructurePanel() {
                       >
                         Reset view
                       </button>
-                      {marked.length > 0 && (
+                      {marked.length + changedModel.length > 0 && (
                         <button
                           type="button"
                           className="button button--small"
                           onClick={() => {
-                            viewer.current?.frameResidues(marked);
+                            viewer.current?.frameResidues([...marked, ...changedModel]);
                           }}
                         >
                           Centre on marks
                         </button>
                       )}
-                      {marked.length > 0 && (
+                      {marked.length + changedModel.length > 0 && (
                         <button
                           type="button"
                           className="button button--small"
@@ -672,6 +750,15 @@ function StructurePanel() {
                         {band.label}
                       </li>
                     ))}
+                    {changedModel.length > 0 && showMarks && (
+                      <li>
+                        <span
+                          className="structure__swatch"
+                          style={{ background: CHANGED_COLOUR }}
+                        />
+                        Differs from the model
+                      </li>
+                    )}
                     {marked.length > 0 && showMarks && (
                       <li>
                         <span
@@ -682,6 +769,22 @@ function StructurePanel() {
                       </li>
                     )}
                   </ul>
+                </>
+              )}
+            </div>
+            {/* A row of its own, its height kept, so a residue's context never moves the view. */}
+            <div className="structure__context" aria-label="Context of the residue">
+              {context === null ? (
+                <p className="structure__context-hint">
+                  {model === null
+                    ? 'Click a residue in the model to see what surrounds it.'
+                    : 'Click a residue to see what surrounds it.'}
+                </p>
+              ) : (
+                <>
+                  <p>{context.place}</p>
+                  {context.change !== null && <p>{context.change}</p>}
+                  <p className="structure__context-caveat">{context.caveat}</p>
                 </>
               )}
             </div>
@@ -706,14 +809,44 @@ function StructurePanel() {
   );
 }
 
+/** The context block's lines for a residue, with the change when the edit made one. */
+function contextFor(
+  parsed: ParsedModel,
+  subject: number,
+  change: ChangedResidue | null,
+): ReturnType<typeof contextLines> | null {
+  const ctx = residueContext(parsed, subject);
+  return ctx === null ? null : contextLines(ctx, change);
+}
+
+/** How many changed residues the status strip names before it says "and N more". */
+const NAMED = 6;
+
 /** What the comparison of the protein with the model's sequence found. */
-function matchNote(match: ModelMatch, target: StructureTarget): string {
+function matchNote(
+  match: ModelMatch,
+  target: StructureTarget,
+  changed: readonly ChangedResidue[],
+  offset: number,
+  held: boolean,
+): string {
   if (match.kind === 'mismatch') return match.reason;
+  const names = changed
+    .slice(0, NAMED)
+    .map(
+      (c) =>
+        substitutionName(c.from, c.to, c.number) +
+        (offset === 0 ? '' : ` (model residue ${String(c.number + offset)})`),
+    );
+  const more = changed.length - names.length;
   const same =
     match.substitutions.length === 0
       ? 'The protein is the model’s sequence.'
-      : `The protein differs from the model at residue${match.substitutions.length > 1 ? 's' : ''} ${describeResidues(match.substitutions)}.`;
+      : held
+        ? `The protein differs from the model at ${String(match.substitutions.length)} residue${match.substitutions.length > 1 ? 's' : ''}.`
+        : `Differs from the model (green): ${names.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`;
+  if (held) return `${same} The selection is outside this protein, so nothing is marked.`;
   return target.residues.length > 0
     ? `${same} Residues ${describeResidues(target.residues)} are marked in magenta.`
-    : `${same} Select residues, then open this panel again, to mark them.`;
+    : `${same} Select residues in the editor to mark them.`;
 }

@@ -23,6 +23,7 @@ const viewer = vi.hoisted(() => ({
 }));
 vi.mock('@/structure/viewer', () => ({
   HIGHLIGHT_COLOUR: '#e6007e',
+  CHANGED_COLOUR: '#00a651',
   createStructureViewer: (
     _container: HTMLElement,
     onPick: (r: { name: string; number: number; plddt: number }) => void,
@@ -94,7 +95,7 @@ describe('StructureDialog', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
     await waitFor(() => {
-      expect(viewer.highlight).toHaveBeenCalledWith([2]);
+      expect(viewer.highlight).toHaveBeenCalledWith([2], []);
     });
     expect(viewer.show).toHaveBeenCalledWith(ATOMS);
     // Only the accession went out: two GETs, no body, no sequence in any URL.
@@ -109,19 +110,19 @@ describe('StructureDialog', () => {
     render(<StructureDialog />);
     fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
     await waitFor(() => {
-      expect(viewer.highlight).toHaveBeenCalledWith([2]);
+      expect(viewer.highlight).toHaveBeenCalledWith([2], []);
     });
     expect(screen.getByText('Selected residues')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
     expect(viewer.fit).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Hide marks' }));
     await waitFor(() => {
-      expect(viewer.highlight).toHaveBeenLastCalledWith([]);
+      expect(viewer.highlight).toHaveBeenLastCalledWith([], []);
     });
     expect(screen.queryByText('Selected residues')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show marks' }));
     await waitFor(() => {
-      expect(viewer.highlight).toHaveBeenLastCalledWith([2]);
+      expect(viewer.highlight).toHaveBeenLastCalledWith([2], []);
     });
     // The model was shown once: the marks changed, the view did not.
     expect(viewer.show).toHaveBeenCalledTimes(1);
@@ -133,7 +134,7 @@ describe('StructureDialog', () => {
     expect(screen.queryByRole('button', { name: 'Centre on marks' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
     await waitFor(() => {
-      expect(viewer.highlight).toHaveBeenCalledWith([2]);
+      expect(viewer.highlight).toHaveBeenCalledWith([2], []);
     });
     expect(screen.getByText(/Ctrl-drag or middle-drag to pan/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Centre on marks' }));
@@ -184,8 +185,63 @@ describe('StructureDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
     await screen.findByText(/cannot be matched|nothing is highlighted/);
     await waitFor(() => {
-      expect(viewer.highlight).toHaveBeenCalledWith([]);
+      expect(viewer.highlight).toHaveBeenCalledWith([], []);
     });
+  });
+
+  it('marks what the edit changed, names it, follows the selection and the sequence, and never keeps stale marks', async () => {
+    // The model has Arg at 2; the document's protein has Lys there: a point mutant.
+    const atomLine = (n: number, res: string, at: string, x: number): string =>
+      `ATOM  ${String(n).padStart(5)}  ${at.padEnd(3)} ${res} A${String(n).padStart(4)}    ${x.toFixed(3).padStart(8)}   0.000   0.000  1.00 91.00           C`;
+    const pdb = `${atomLine(1, 'MET', 'CA', 0)}\n${atomLine(2, 'ARG', 'CA', 3.8)}\n${atomLine(3, 'GLY', 'CA', 7.6)}\nEND\n`;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          url.includes('/api/prediction/')
+            ? new Response(
+                JSON.stringify([
+                  { entryId: 'AF-P69905-F1', sequence: 'MRG', sequenceStart: 1, pdbUrl: PDB },
+                ]),
+              )
+            : new Response(pdb),
+        ),
+      ),
+    );
+    render(<StructureDialog />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+    // Residue 2 differs from the model (changed) and is also the selection.
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([2], [2]);
+    });
+    expect(screen.getByText(/Differs from the model \(green\): Arg2Lys/)).toBeInTheDocument();
+    expect(screen.getByText('Differs from the model')).toBeInTheDocument();
+    // The context block is about the changed residue and says it is not a prediction.
+    expect(screen.getByText(/^Lys2|^Arg2: pLDDT 91 \(very high\)/)).toBeInTheDocument();
+    expect(screen.getByText(/^Arg to Lys: /)).toBeInTheDocument();
+    expect(screen.getByText(/does not predict the effect of the mutation/)).toBeInTheDocument();
+    // The selection moves while the panel is open: the marks follow it.
+    act(() => {
+      editorStore.setSelection({ start: 6, end: 9 });
+    });
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([3], [2]);
+    });
+    expect(screen.getByText(/Residues 3 are marked in magenta/)).toBeInTheDocument();
+    // The selection leaves the CDS: the last protein stays, with no marks and a plain note.
+    act(() => {
+      editorStore.setSelection({ start: 13, end: 15 });
+    });
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([], []);
+    });
+    expect(screen.getAllByText(/selection is outside this protein/).length).toBeGreaterThan(0);
+    // An Escape pressed in the editor behind the panel is the editor's.
+    const behind = document.createElement('div');
+    document.body.append(behind);
+    fireEvent.keyDown(behind, { key: 'Escape' });
+    expect(editorStore.getState().structureDialog).toBe(true);
+    behind.remove();
   });
 
   it('refuses a malformed accession without a request', () => {
