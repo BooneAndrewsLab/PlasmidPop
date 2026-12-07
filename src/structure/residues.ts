@@ -123,3 +123,44 @@ export function toModelResidues(match: ModelMatch, residues: readonly number[]):
   if (match.kind !== 'match') return [];
   return residues.map((r) => r + match.offset);
 }
+
+/**
+ * The bases of residue `residue` (1-based, in the document's protein) as a
+ * forward-strand range, for selecting it in the sequence view. Reverse-strand
+ * codons and codons across the origin of a circular sequence give the range
+ * their three bases span. `null` when the codon's bases are not next to each
+ * other (a join splits it, so a range would take in what lies between) or
+ * the residue is not in the protein.
+ */
+export function codonRange(
+  translation: CdsTranslation,
+  residue: number,
+  seqLength: number,
+): Range | null {
+  if (residue < 1 || residue > proteinOf(translation).length) return null;
+  const codon = translation.codons.find((c) => c.index === residue - 1);
+  if (codon === undefined) return null;
+  const sorted = [...codon.positions].sort((a, b) => a - b);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (first === undefined || last === undefined) return null;
+  if (last - first === sorted.length - 1) return { start: first, end: last + 1 };
+  // Across the origin: the bases are the end of the sequence then its start.
+  const split = sorted.findIndex((p) => p >= seqLength / 2);
+  const head = sorted.slice(0, split);
+  const tail = sorted.slice(split);
+  const tailFirst = tail[0];
+  const headLast = head[head.length - 1];
+  if (
+    split > 0 &&
+    tailFirst !== undefined &&
+    headLast !== undefined &&
+    head[0] === 0 &&
+    tail[tail.length - 1] === seqLength - 1 &&
+    headLast - 0 === head.length - 1 &&
+    seqLength - tailFirst === tail.length
+  ) {
+    return { start: tailFirst, end: seqLength + head.length };
+  }
+  return null;
+}

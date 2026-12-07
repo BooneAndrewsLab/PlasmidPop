@@ -8948,6 +8948,30 @@ button {
   pointer-events: auto;
 }
 
+/* In the split view the panel is the map's pane (#503): it fills it. */
+.structure-pane {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+.dialog.structure.structure--pane {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The editor makes room for the dock instead of sitting under it. */
+@media (min-width: 601px) {
+  .app--docked {
+    padding-right: calc(38rem + 32px);
+  }
+}
+
 .structure__context {
   /* Six lines kept (the place, the change and the caveat, each can wrap), so a click never
      moves the view; the place line is the one that can run long. */

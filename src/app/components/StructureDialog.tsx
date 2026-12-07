@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   useEffect,
   useMemo,
   useRef,
@@ -37,6 +38,7 @@ import {
   type ChangedResidue,
   type ModelMatch,
   changedResidues,
+  codonRange,
   matchModel,
   toModelResidues,
 } from '@/structure/residues';
@@ -48,6 +50,7 @@ import {
   createStructureViewer,
 } from '@/structure/viewer';
 
+import { type FeatureId, type Range, translateCds } from '@/core';
 import { analytics } from '../analytics';
 import { editorStore } from '../state/editorStore';
 import { useEditorState } from '../state/useEditorStore';
@@ -65,21 +68,39 @@ import { useEditorState } from '../state/useEditorStore';
  * document as it is now (the marks, the changed residues, how the protein
  * matches the model), so nothing goes stale. On a phone it fills the screen.
  */
-export function StructureDialog() {
+export function StructureDialog({ pane = false }: { readonly pane?: boolean }) {
   const { structureDialog } = useEditorState();
-  return structureDialog ? <StructurePanel /> : null;
+  return structureDialog ? <StructurePanel pane={pane} /> : null;
 }
 
-function StructurePanel() {
+/**
+ * In the split view the panel takes the map's pane (`pane`), so nothing is
+ * covered or squeezed; otherwise it is the dock beside the editor.
+ */
+function StructurePanel({ pane }: { readonly pane: boolean }) {
   const { history, selection, selectedFeatureId } = useEditorState();
   const doc = history?.present ?? null;
   // The marks follow the document: the selection and the sequence are read
   // as they are now. When the selection leaves every CDS the panel keeps the
   // last protein it had, shown without marks and saying so, never with marks
   // that no longer describe the selection.
+  // A click on a residue selects its codon here; that selection names no
+  // feature, so the CDS it was made in is kept for as long as the selection is
+  // still exactly that codon (overlapping genes must not swap the protein).
+  const [pin, setPin] = useState<{
+    readonly featureId: FeatureId;
+    readonly range: Range;
+  } | null>(null);
+  const pinned =
+    pin !== null &&
+    selection !== null &&
+    selection.start === pin.range.start &&
+    selection.end === pin.range.end
+      ? pin.featureId
+      : null;
   const live = useMemo<StructureTarget | null>(
-    () => (doc === null ? null : structureTarget(doc, selection, selectedFeatureId)),
-    [doc, selection, selectedFeatureId],
+    () => (doc === null ? null : structureTarget(doc, selection, selectedFeatureId ?? pinned)),
+    [doc, selection, selectedFeatureId, pinned],
   );
   const [lastTarget, setLastTarget] = useState(live);
   if (live !== null && live !== lastTarget) setLastTarget(live);
@@ -98,6 +119,7 @@ function StructurePanel() {
   } | null>(null);
   const [showMarks, setShowMarks] = useState(true);
   const [pan, setPan] = useState(false);
+  const [spin, setSpin] = useState(false);
   const [picked, setPicked] = useState<PickedResidue | null>(null);
   const [sentOpen, setSentOpen] = useState(false);
   const sentOpenNow = useRef(false);
@@ -205,6 +227,28 @@ function StructurePanel() {
     [match, changed],
   );
   const offset = match?.kind === 'match' ? match.offset : null;
+  // The residue clicked in the view is selected in the sequence view, to find
+  // where to mutate it. Only when the model's residues are this protein's.
+  const pickRef = useRef<(residue: PickedResidue) => void>(() => undefined);
+  const selectPicked = (residue: PickedResidue): void => {
+    if (doc === null || target === null || offset === null || held) return;
+    const own = residue.number - offset;
+    let range: Range | null = null;
+    if (target.kind === 'protein') {
+      range = own >= 1 && own <= target.protein.length ? { start: own - 1, end: own } : null;
+    } else if (target.featureId !== null) {
+      const feature = doc.getFeature(target.featureId);
+      range =
+        feature === undefined ? null : codonRange(translateCds(doc, feature), own, doc.length);
+    }
+    if (range === null) return;
+    if (target.featureId !== null) setPin({ featureId: target.featureId, range });
+    editorStore.setSelection(range);
+    editorStore.revealPosition(range.start);
+  };
+  useEffect(() => {
+    pickRef.current = selectPicked;
+  });
   const parsed = useMemo(() => (loaded === null ? null : parseModel(loaded.pdb)), [loaded]);
   // The residue the context block is about: the one clicked, else the first
   // the edit changed, else a single selected residue.
@@ -227,6 +271,7 @@ function StructurePanel() {
       try {
         viewer.current ??= await createStructureViewer(container, (residue) => {
           setPicked(residue);
+          pickRef.current(residue);
         });
         if (!run.live) return;
         // Showing a model frames it; hiding or showing the marks must not.
@@ -256,10 +301,24 @@ function StructurePanel() {
       ? target.hints.proteinId
       : null;
   const [resolving, setResolving] = useState(resolveId !== null);
-  // The panel is modal: the protein it opened with is the one to check against.
-  const [opened] = useState(target);
+  // The protein the lookup checks against is the one selected now (the panel
+  // is live, #503), so a different CDS starts afresh: its own hint in the box,
+  // no note about the last one, and its own protein_id lookup.
+  const protein = target?.protein ?? null;
+  const [forProtein, setForProtein] = useState(protein);
+  if (protein !== forProtein) {
+    setForProtein(protein);
+    if (target !== null) {
+      setTyped(target.accession ?? target.searchText ?? '');
+      setLookupNote(null);
+      setError(null);
+      setSuggestions(null);
+      setListOpen(false);
+      setResolving(resolveId !== null);
+    }
+  }
   useEffect(() => {
-    const now = opened;
+    const now = target;
     if (resolveId === null || now === null) return;
     const controller = new AbortController();
     resolveAbort.current = controller;
@@ -298,7 +357,9 @@ function StructurePanel() {
     return () => {
       controller.abort();
     };
-  }, [resolveId, opened]);
+    // Keyed by the protein: a new selection of the same one must not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolveId, protein]);
 
   const accession = normaliseAccession(typed);
 
@@ -445,11 +506,13 @@ function StructurePanel() {
 
   const invalid = typed.trim() !== '' && accession === null && suggestKey === null;
 
+  const Frame = pane ? PaneFrame : DockFrame;
+
   return (
-    <div className="dialog-backdrop dialog-backdrop--structure">
+    <Frame>
       <div
         ref={panel}
-        className="dialog structure"
+        className={`dialog structure${pane ? ' structure--pane' : ''}`}
         role="dialog"
         aria-modal="false"
         aria-labelledby="structure-title"
@@ -709,7 +772,12 @@ function StructurePanel() {
                           type="button"
                           className="button button--small"
                           onClick={() => {
-                            viewer.current?.frameResidues([...marked, ...changedModel]);
+                            // The selection is what the user marked: frame that, and the
+                            // residues an edit changed only when nothing is selected
+                            // (framing both centres between two distant sites).
+                            viewer.current?.frameResidues(
+                              marked.length > 0 ? marked : changedModel,
+                            );
                           }}
                         >
                           Centre on marks
@@ -737,6 +805,21 @@ function StructurePanel() {
                         }}
                       >
                         Pan
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--small button--toggle"
+                        aria-pressed={spin}
+                        data-tip="Turns the model slowly; a click, touch or scroll on the view stops it"
+                        onClick={() => {
+                          const on = !spin;
+                          viewer.current?.setSpin(on, () => {
+                            setSpin(false);
+                          });
+                          setSpin(on);
+                        }}
+                      >
+                        Spin
                       </button>
                     </div>
                   </div>
@@ -805,8 +888,16 @@ function StructurePanel() {
           </>
         )}
       </div>
-    </div>
+    </Frame>
   );
+}
+
+function DockFrame({ children }: { readonly children: ReactNode }) {
+  return <div className="dialog-backdrop dialog-backdrop--structure">{children}</div>;
+}
+
+function PaneFrame({ children }: { readonly children: ReactNode }) {
+  return <div className="structure-pane">{children}</div>;
 }
 
 /** The context block's lines for a residue, with the change when the edit made one. */

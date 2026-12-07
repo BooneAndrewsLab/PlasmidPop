@@ -16,6 +16,7 @@ import { isUniProtAccession, normaliseAccession, uniProtAccessionOf } from './ac
 import {
   allowedSubstitutions,
   changedResidues,
+  codonRange,
   matchModel,
   proteinOf,
   residuesInProteinSelection,
@@ -320,6 +321,45 @@ describe('residues of a selection', () => {
     expect(proteinOf(t)).toBe('MKG');
     expect(residuesInSelection(t, { start: 10, end: 14 }, wrap.length)).toEqual([1, 2]);
   });
+  it('gives the bases of a residue, the inverse of the selection mapping', () => {
+    const t = translateCds(doc, feature([rangeSegment(0, 12)]));
+    expect(codonRange(t, 1, doc.length)).toEqual({ start: 0, end: 3 });
+    expect(codonRange(t, 3, doc.length)).toEqual({ start: 6, end: 9 });
+    // The stop is not a residue, and neither is 0 or past the end.
+    expect(codonRange(t, 4, doc.length)).toBeNull();
+    expect(codonRange(t, 0, doc.length)).toBeNull();
+    const reverse = SeqDocument.create({
+      sequence: reverseComplement(forward),
+      topology: 'linear',
+    });
+    const r = translateCds(
+      reverse,
+      createFeature({
+        id: 'c',
+        type: 'CDS',
+        name: 'orf',
+        strand: 'reverse',
+        segments: [rangeSegment(18, 30)],
+      }),
+    );
+    expect(codonRange(r, 1, reverse.length)).toEqual({ start: 27, end: 30 });
+    expect(codonRange(r, 3, reverse.length)).toEqual({ start: 21, end: 24 });
+  });
+  it('gives a codon that straddles the origin as a wrapping range', () => {
+    const wrap = SeqDocument.create({ sequence: 'GAAAAAAAAAAT', topology: 'circular' });
+    const t = translateCds(wrap, feature([rangeSegment(10, 12), rangeSegment(0, 10)]));
+    expect(proteinOf(t).startsWith('MK')).toBe(true);
+    expect(codonRange(t, 1, wrap.length)).toEqual({ start: 10, end: 13 });
+    expect(codonRange(t, 2, wrap.length)).toEqual({ start: 1, end: 4 });
+  });
+  it('gives no range for a codon a join splits', () => {
+    // AT | (gap CCC) | G AAA GGG: the first codon is A T G across the gap.
+    const joined = SeqDocument.create({ sequence: 'ATCCCGAAAGGGTGA', topology: 'linear' });
+    const t = translateCds(joined, feature([rangeSegment(0, 2), rangeSegment(5, 15)]));
+    expect(proteinOf(t).startsWith('MKG')).toBe(true);
+    expect(codonRange(t, 1, joined.length)).toBeNull();
+    expect(codonRange(t, 2, joined.length)).toEqual({ start: 6, end: 9 });
+  });
   it('numbers the residues of a protein document selection', () => {
     expect(residuesInProteinSelection({ start: 2, end: 5 }, 10)).toEqual([3, 4, 5]);
     expect(residuesInProteinSelection({ start: 8, end: 20 }, 10)).toEqual([9, 10]);
@@ -346,6 +386,7 @@ describe('structureTarget', () => {
     const t = structureTarget(dna, { start: 3, end: 6 }, 'c');
     expect(t).toEqual({
       kind: 'cds',
+      featureId: 'c',
       label: 'hba',
       protein: 'MKG',
       accession: 'P69905',
@@ -424,6 +465,7 @@ describe('structureTarget', () => {
     });
     expect(structureTarget(prot, { start: 1, end: 3 }, null)).toEqual({
       kind: 'protein',
+      featureId: null,
       label: 'HBA',
       protein: 'MKGAV',
       accession: 'A0A024R4E5',

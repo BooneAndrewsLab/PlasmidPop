@@ -23,6 +23,13 @@ export interface StructureViewer {
   frameResidues(residues: readonly number[]): void;
   /** While on, dragging pans instead of turning (for a trackpad or a finger). */
   setPan(on: boolean): void;
+  /**
+   * Turns the model slowly about the centre of the view (the marks, after
+   * Centre on marks) while on. A press, touch or scroll on the view stops it
+   * and calls `onStop`, so the caller's switch follows. It does nothing when
+   * the system asks for reduced motion.
+   */
+  setSpin(on: boolean, onStop?: () => void): void;
   /** Fits the canvas to its container again. */
   resize(): void;
   dispose(): void;
@@ -41,8 +48,23 @@ interface Atom {
 
 /** How long the view takes to move to a residue, in milliseconds. */
 const MOVE_MS = 400;
+/** 3Dmol's spin speed multiplier: 1 is 40 degrees a second, this is one turn in 30 s. */
+const SPIN_SPEED = 0.3;
 /** Residues either side of the marks that Centre on marks keeps in view. */
 const CONTEXT = 8;
+
+/**
+ * The marked residues and a few either side of each, and nothing between
+ * marks that lie far apart: filling the whole span from the first mark to the
+ * last would frame (and centre on) most of the model.
+ */
+export function residuesWithContext(residues: readonly number[]): number[] {
+  const keep = new Set<number>();
+  for (const residue of residues) {
+    for (let r = Math.max(1, residue - CONTEXT); r <= residue + CONTEXT; r++) keep.add(r);
+  }
+  return [...keep].sort((a, b) => a - b);
+}
 
 /**
  * `onPick` hears a click on a residue, and the view moves to centre on it
@@ -122,6 +144,17 @@ export async function createStructureViewer(
 
   // The canvas follows its box (a window resize, a phone turned over), so the
   // model is never drawn at one size and cropped by another.
+  let onSpinStop: (() => void) | undefined;
+  const stopSpin = (): void => {
+    viewer.spin(false);
+    const done = onSpinStop;
+    onSpinStop = undefined;
+    done?.();
+  };
+  container.addEventListener('mousedown', stopSpin, true);
+  container.addEventListener('touchstart', stopSpin, { capture: true, passive: true });
+  container.addEventListener('wheel', stopSpin, { capture: true, passive: true });
+
   const observer =
     typeof ResizeObserver === 'undefined'
       ? null
@@ -149,12 +182,12 @@ export async function createStructureViewer(
       if (residues.length === 0) return;
       // Fitting the marks alone would crop their side chains and show no
       // surroundings, so the fit takes in a few residues each side.
-      const first = Math.max(1, Math.min(...residues) - CONTEXT);
-      const last = Math.max(...residues) + CONTEXT;
-      viewer.zoomTo(
-        { resi: Array.from({ length: last - first + 1 }, (_, i) => first + i) },
-        MOVE_MS,
-      );
+      // zoomTo centres on the middle of the fitted atoms' box, which for
+      // marks with context is not where the marks are (it fell on a residue
+      // between two marks). Fit the zoom to the context, then centre on the
+      // marks themselves.
+      viewer.zoomTo({ resi: residuesWithContext(residues) }, 0);
+      viewer.center({ resi: [...residues] }, MOVE_MS);
     },
     setPan(on) {
       panning = on;
@@ -168,11 +201,30 @@ export async function createStructureViewer(
       changed = edited;
       restyle();
     },
+    setSpin(on, onStop) {
+      if (!on) {
+        onSpinStop = undefined;
+        viewer.spin(false);
+        return;
+      }
+      if (
+        typeof matchMedia === 'function' &&
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+      )
+        return;
+      onSpinStop = onStop;
+      viewer.spin('y', SPIN_SPEED, true);
+    },
     resize() {
       viewer.resize();
       viewer.render();
     },
     dispose() {
+      onSpinStop = undefined;
+      viewer.spin(false);
+      container.removeEventListener('mousedown', stopSpin, true);
+      container.removeEventListener('touchstart', stopSpin, true);
+      container.removeEventListener('wheel', stopSpin, true);
       observer?.disconnect();
       container.removeEventListener('mousedown', down, true);
       container.removeEventListener('touchstart', down, true);

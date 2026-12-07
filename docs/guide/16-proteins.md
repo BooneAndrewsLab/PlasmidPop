@@ -130,9 +130,11 @@ AlphaFold DB predicts for the protein, with the residues you selected marked.
 
 1. Select the CDS, or the bases of the codons that interest you (a point
    mutant's site, say), then open the panel. For a protein document, select
-   the residues. The panel sits beside the editor and does not block it: select
-   something else, or edit the sequence, and the marks follow (below). On a
-   phone it fills the screen instead, so choose first.
+   the residues. The panel does not block the editor: in the side-by-side view it
+   takes the map's place (the map is back when you close it), in other views
+   it sits beside the editor. Select something else, or edit the sequence, and
+   the marks follow (below). On a phone it fills the screen instead, so choose
+   first.
 2. The **UniProt accession** is filled in when the feature has a `db_xref`
    such as `UniProtKB/Swiss-Prot:P69905`; otherwise type one (`P69905`; a
    non-canonical isoform is refused), or type a gene or protein name. Without
@@ -155,12 +157,20 @@ AlphaFold DB predicts for the protein, with the residues you selected marked.
    AlphaFold's confidence (pLDDT): blue is very high, orange very low. Drag to
    turn it, scroll to zoom, and hold Ctrl while dragging (or drag with the
    middle button) to pan; the hint over the view says so. **Pan** makes a plain
-   drag pan instead, for a trackpad or a finger. Click a residue to centre the
-   view on it: a label names it (for example "Ala 78 · pLDDT 96, very high"),
+   drag pan instead, for a trackpad or a finger. **Spin** turns the model slowly
+   (about one turn in 30 seconds) about the centre of the view, so after
+   **Centre on marks** the marks stay in sight; a click, touch or scroll on the
+   view stops it, and it does nothing when your system asks for reduced motion.
+   Click a residue to centre the
+   view on it and select its codon in the sequence view (for a protein
+   document, the residue), so you can see where to mutate it: a label names it (for example "Ala 78 · pLDDT 96, very high"),
    with your protein's own number too when the model's numbering differs; a
-   click on the background does nothing, and a drag never counts as a click.
+   click on the background does nothing, and a drag never counts as a click. A
+   residue in a codon that a join splits is centred but not selected, and
+   nothing is selected while the model and your protein do not match.
    **Reset view** frames the whole model again, **Centre on marks** (shown when
-   residues are marked) centres and zooms on them with their surroundings, and
+   residues are marked) centres and zooms on them with their surroundings (on the selected
+   residues, or on the ones an edit changed when nothing is selected), and
    **Hide marks** takes the magenta off to show the confidence colours
    underneath. The line above the view says which model it is and how it
    matches your protein.
@@ -198,7 +208,7 @@ keep them (a private window) just fetches each time.
 **Which residues are marked.** Those of the selected codons (read as the
 translation under the CDS reads them, on either strand, across a join or the
 origin), in magenta, and the residues your protein has changed, in green. The
-panel stays open beside the editor and reads the document as it is now, so the
+panel stays open (in the map’s place, or beside the editor) and reads the document as it is now, so the
 marks follow the selection and your edits; if the selection leaves every CDS,
 the last protein stays in view with no marks, and the panel says so, rather
 than keep marks that no longer describe the selection. They are marked only

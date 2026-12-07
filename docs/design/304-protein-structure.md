@@ -276,3 +276,34 @@ lastUsedAt`), a new table with no upgrade step. `src/storage/structureCache.ts`
   the 50 ms line for a typical protein and a click, so no worker; the 3000
   residue parse is the one place that crosses it, once, at load.
 - **Analytics**: none added (the existing `fetch` and `cached` events cover it).
+
+## Trial, 2026-12-06 (#503): placement, click-to-select, timeout, spin
+
+- **Placement.** The dock covered or squeezed the editor. In the side-by-side
+  view (not stacked, not a phone) the panel is the map's pane (`App.tsx`,
+  `structureInPane`; the same component with `pane`), so the sequence view keeps
+  its width and nothing is saved or restored: the view stays "both", the map is
+  just not drawn while the panel is open. In any other view, including one
+  chosen while it is open, it docks and the app pads its right edge
+  (`app--docked`). Backup if this is not liked: keep the dock and collapse the
+  sidebar to its rail while the panel is open.
+- **A click selects the codon.** `codonRange` (residues.ts) is the inverse of
+  `residuesInSelection`: a residue to the range its three bases span (forward
+  strand, reverse-strand codons included, a wrapping range across the origin;
+  `null` when a join splits the codon, then the view only centres). Only with a
+  matching model (the model number less the offset is the protein's). The
+  selection names no feature, so the panel pins the CDS it was made in
+  (`pin`) for as long as the selection is exactly that codon; without it two
+  overlapping genes would swap the protein under the click.
+- **Centre on marks** centres on the selected residues alone (the changed ones
+  only when nothing is selected): 3Dmol's `zoomTo` centres on the middle of the
+  box, which for two distant sites is neither.
+- **Lookup of the selected protein.** The `/protein_id` lookup and the box's
+  hint follow the CDS selected now, not the one the panel opened with.
+- **UniProt timeout.** 10 s (`UNIPROT_TIMEOUT_MS`), then "UniProt did not
+  answer in time"; the caller's own abort stays silent. A hung host left the
+  panel on "Searching" for minutes.
+- **Spin** (viewer `setSpin`): a toggle, off by default, one turn in 30 s about
+  the centre of the view (the marks after Centre on marks); a press, touch or
+  scroll on the view stops it; off under `prefers-reduced-motion`; only while
+  the canvas is visible.

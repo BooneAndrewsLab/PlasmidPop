@@ -100,6 +100,7 @@ export function App() {
     sidebarOpen,
     front,
     workspace: workspaceKind,
+    structureDialog,
   } = useEditorState();
   const doc = history?.present ?? null;
   // A protein has no map (#66): its residues are the whole view, whatever DNA's switcher says.
@@ -131,6 +132,9 @@ export function App() {
   // On a phone the panes give way to one at a time (`PhoneShell`); the
   // toolbar and the document tabs above it cut themselves down on their own.
   const phone = useMediaQuery(PHONE_QUERY);
+  // The structure takes the map's pane in the side-by-side split; in any other
+  // view (a choice made while it is open included) it docks beside the editor.
+  const structureInPane = structureDialog && view === 'both' && !stackedViews && !phone;
   // The store picks the phone's cut-site preference while this is on (#43).
   // Before paint, so the first frame on a phone is drawn without them.
   useLayoutEffect(() => {
@@ -156,7 +160,7 @@ export function App() {
 
   return (
     <div
-      className={`app${dragging ? ' app--dragging' : ''}`}
+      className={`app${dragging ? ' app--dragging' : ''}${structureDialog && !structureInPane ? ' app--docked' : ''}`}
       onDragOver={(e) => {
         // Only files open a tab; a document tab being dragged along the
         // strip (#33) is not one.
@@ -269,7 +273,11 @@ export function App() {
                     : { gridTemplateColumns: tracks, gridTemplateRows: 'minmax(0, 1fr)' }
               }
             >
-              {view !== 'sequence' && <CircularMapView doc={doc} />}
+              {structureInPane ? (
+                <StructureDialog pane />
+              ) : (
+                view !== 'sequence' && <CircularMapView doc={doc} />
+              )}
               {view === 'both' && (
                 <Splitter
                   axis={stackedViews ? 'y' : 'x'}
@@ -390,7 +398,7 @@ export function App() {
       <CompareDialog />
       <NewDocumentDialog />
       <NcbiDialog />
-      <StructureDialog />
+      {!structureInPane && <StructureDialog />}
       <MsaWindow />
       <KeyBindingsDialog />
       <TooltipLayer />

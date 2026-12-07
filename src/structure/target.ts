@@ -15,6 +15,8 @@ import { proteinOf, residuesInProteinSelection, residuesInSelection } from './re
 
 export interface StructureTarget {
   readonly kind: 'cds' | 'protein';
+  /** The CDS this is the protein of; `null` for a protein document. */
+  readonly featureId: FeatureId | null;
   /** The CDS's name, or the protein document's. */
   readonly label: string;
   /** The protein's residues, one letter each, without a stop. */
@@ -78,6 +80,7 @@ function cdsTarget(doc: SeqDocument, feature: Feature, selection: Range | null):
   const covered = selection === null ? [] : residuesInSelection(translation, selection, doc.length);
   return {
     kind: 'cds',
+    featureId: feature.id,
     label: featureLabel(feature),
     protein,
     accession: uniProtAccessionOf(feature),
@@ -117,6 +120,7 @@ export function structureTarget(
     const covered = selection === null ? [] : residuesInProteinSelection(selection, protein.length);
     return {
       kind: 'protein',
+      featureId: null,
       label: doc.name,
       protein,
       accession,
