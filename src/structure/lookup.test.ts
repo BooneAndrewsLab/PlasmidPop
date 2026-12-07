@@ -145,6 +145,28 @@ describe('lookupAccession', () => {
     expect(none).not.toHaveBeenCalled();
   });
 
+  it('gives up on a host that does not answer, but stays silent for the user’s own abort', async () => {
+    const hang = (_url: string | URL | Request, init?: RequestInit): Promise<Response> =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    const timedOut = await lookupAccession('MKG', HINTS, { fetch: hang, timeoutMs: 20 }).catch(
+      (e: unknown) => e,
+    );
+    expect(timedOut).toMatchObject({ kind: 'network' });
+    expect((timedOut as Error).message).toContain('in time');
+    const user = new AbortController();
+    const pending = lookupAccession('MKG', HINTS, {
+      fetch: hang,
+      timeoutMs: 5000,
+      signal: user.signal,
+    });
+    user.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('throws a StructureError for network, server and bad answers', async () => {
     await expect(
       lookupAccession('MKG', HINTS, { fetch: () => Promise.reject(new TypeError('x')) }),

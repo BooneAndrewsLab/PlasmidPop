@@ -44,7 +44,12 @@ export interface LookupOptions {
   readonly signal?: AbortSignal;
   /** A stand-in for tests; the browser's own otherwise. */
   readonly fetch?: typeof globalThis.fetch;
+  /** How long UniProt may take to answer; `UNIPROT_TIMEOUT_MS` otherwise. */
+  readonly timeoutMs?: number;
 }
+
+/** A host that hangs would leave the panel on "Searching…" for minutes. */
+export const UNIPROT_TIMEOUT_MS = 10_000;
 
 interface Candidate {
   readonly accession: string;
@@ -128,15 +133,26 @@ async function getJson(
   url: string,
   doFetch: typeof globalThis.fetch,
   signal: AbortSignal | undefined,
+  timeoutMs: number = UNIPROT_TIMEOUT_MS,
 ): Promise<unknown> {
+  const timer = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await doFetch(url, {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
-      ...(signal === undefined ? {} : { signal }),
+      signal: signal === undefined ? timer : AbortSignal.any([signal, timer]),
     });
   } catch (e) {
+    // The user's own abort (a newer keystroke, a closed panel) stays silent;
+    // the timeout is an answer of its own.
+    if (signal?.aborted === true) throw e;
+    if (timer.aborted) {
+      throw new StructureError(
+        'network',
+        'UniProt did not answer in time. Try again later, or type the accession.',
+      );
+    }
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     throw isOffline()
       ? new StructureError('offline', 'You are offline, so UniProt cannot be searched.')
@@ -160,7 +176,7 @@ async function getJson(
 
 async function search(query: string, options: LookupOptions): Promise<Candidate[]> {
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
-  return parseSearch(await getJson(searchUrl(query), doFetch, options.signal));
+  return parseSearch(await getJson(searchUrl(query), doFetch, options.signal, options.timeoutMs));
 }
 
 /**
@@ -394,7 +410,7 @@ export async function suggestAccessions(
   if (query === null) return [];
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
   const ask = async (q: string): Promise<Suggestion[]> =>
-    parseSuggestions(await getJson(suggestUrl(q), doFetch, options.signal));
+    parseSuggestions(await getJson(suggestUrl(q), doFetch, options.signal, options.timeoutMs));
   const { length } = options;
   if (length === undefined || length <= 0) return ask(query);
   // The protein's own length is the strongest signal: those entries first,
