@@ -13,3 +13,4 @@ export * from './parts';
 export * from './spreadsheet';
 export * from './zip';
 export * from './archive';
+export * from './xlsxWriter';
