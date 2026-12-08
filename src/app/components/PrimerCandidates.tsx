@@ -335,7 +335,12 @@ export function PrimerCandidates({ doc, design, layout }: Props) {
       filter,
       criteria: primerCriteria,
     });
-    downloadBlob(name, new Blob([writeXlsx(sheets)]));
+    downloadBlob(
+      name,
+      new Blob([writeXlsx(sheets)], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    );
     setSaid(`Saved ${name} with ${visible.length} ${visible.length === 1 ? 'pair' : 'pairs'}.`);
   };
 
