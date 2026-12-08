@@ -232,6 +232,23 @@ could not reach this host's dev server (Chrome's error page for both
 were checked through the DOM in tests and the renderer through
 `SvgContext`, not by eye.
 
+## Export .xlsx (#510)
+
+The Results page's **Export .xlsx** downloads the rows as shown (after
+`filterRows` and `sortRows`, each keeping its rank) as a workbook: Results (the
+table's columns and units, primers in full), Primers (one row per oligo, named
+as Save both names them, for ordering) and Design (template, target, the
+settings now in force, count, sort, filter). `primerResultsSheets` in
+`primerResultsExport.ts` builds the sheets as a pure function; the bytes come
+from `src/io/xlsxWriter.ts`, a dependency-free writer (inline strings, numbers
+as numbers, a stored zip with a CRC-32, one bold-header style, column widths),
+tested by reading its output back with the reader in `spreadsheet.ts`. Decisions:
+no all-pairs option (clear the filter instead); the Design sheet shows the
+settings _now_, since the design does not keep the criteria it was made with;
+a degenerate primer's Tm (undefined) is an empty cell; Spec. is omitted, being
+a link to Primer-BLAST. The writer is general, so the primer collection or the
+fidelity report can take the same button later. No analytics event.
+
 ## Withdrawn: the Design page's "Gene from NCBI…" target
 
 Withdrawn 2026-10-27 (maintainer). Designing plain primers on a gene

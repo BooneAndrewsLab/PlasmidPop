@@ -120,6 +120,21 @@ On a phone the table is a list of rows — rank, product, ΔTm and the two
 Tms — and the selected row opens out into the same detail; **Sort by** is
 a list above it.
 
+**Export .xlsx**, next to the count above the table, downloads the pairs
+as an Excel workbook (it works in LibreOffice and Google Sheets too). The
+file holds the rows as they are shown, so the current sort and filter
+apply, and each pair keeps its rank. It has three sheets: **Results**, with
+the table's columns (product in bp, Tm in °C, GC in %) but the primers in
+full; **Primers**, one row per oligo with its name (`pUC19 fwd 1`), bases,
+length, Tm and GC, ready to paste into an order form; and **Design**, which
+names the template, the target, the settings now in force (they may have
+been changed since the pair was designed), how many pairs are in the file,
+and the sort and filter. Numbers are numbers, so Excel can sort and
+calculate on them. The button is off when no pair is shown. The file is
+`<document name>-primer-results.xlsx`; it is made in your browser and is
+only a download. The export is of what is shown, not of every pair the
+design found: clear the filter first to get them all.
+
 If nothing qualifies, select more flanking sequence, look further from the
 selection, or loosen the settings.
 

@@ -17,6 +17,9 @@ import { addFeaturesAsOneStep } from '../state/featureSteps';
 import { useRemembered } from '../state/panelMemory';
 import { savePrimers } from '../state/primerCollection';
 import { useEditorState } from '../state/useEditorStore';
+import { downloadBlob } from '../saveFile';
+import { writeXlsx } from '@/io/xlsxWriter';
+import { primerResultsSheets, resultsFileName } from './primerResultsExport';
 import { type PrimerDesign, pct, primerFeature, productRange, tm } from './primerDesign';
 import {
   DEFAULT_RESULTS_SORT,
@@ -293,7 +296,7 @@ interface Props {
  * phone the table is a list of rows and the selected one opens out.
  */
 export function PrimerCandidates({ doc, design, layout }: Props) {
-  const { documentId } = useEditorState();
+  const { documentId, primerCriteria } = useEditorState();
   const { pairs, designedFor, selected, select, setHovered } = design;
   const [sort, setSort] = useRemembered<ResultsSort>(
     'primers.resultsSort',
@@ -320,6 +323,21 @@ export function PrimerCandidates({ doc, design, layout }: Props) {
     () => sortRows(filterRows(rows, filter, doc.length), sort),
     [rows, filter, sort, doc.length],
   );
+
+  const exportXlsx = (): void => {
+    const name = resultsFileName(doc.name);
+    const sheets = primerResultsSheets({
+      doc,
+      designedFor,
+      visible,
+      total: pairs?.length ?? 0,
+      sort,
+      filter,
+      criteria: primerCriteria,
+    });
+    downloadBlob(name, new Blob([writeXlsx(sheets)]));
+    setSaid(`Saved ${name} with ${visible.length} ${visible.length === 1 ? 'pair' : 'pairs'}.`);
+  };
 
   if (pairs === null) {
     return <p className="panel__note">No design yet. Design primers for a target first.</p>;
@@ -417,6 +435,15 @@ export function PrimerCandidates({ doc, design, layout }: Props) {
         <span className="dnote" role="status">
           {visible.length} of {pairs.length}
         </span>
+        <button
+          type="button"
+          className="button button--small"
+          disabled={visible.length === 0}
+          data-tip="Download the pairs shown, with full primer sequences, as an Excel workbook"
+          onClick={exportXlsx}
+        >
+          Export .xlsx
+        </button>
       </div>
       {layout === 'phone' ? (
         <ul className="plist" aria-label="Candidate pairs" ref={holdRows} onKeyDown={onRowsKeyDown}>
