@@ -127,7 +127,7 @@ unrolled to 600 kb:
 | 96 reads, 5 kb circle   | 1.1-1.4 s | 1.1-1.3 s   |
 
 The timing test no longer asserts a wall clock (CI runners took 83-121 s for
-the 96-read plate); it runs 12 reads and counts the word index's `Map.set`
+the 96-read plate; #498: 20 s on a 5 kb one that takes about 1.2 s here); it runs 12 reads and counts the word index's `Map.set`
 calls, so an index built per read fails it. The table is a local measurement.
 
 The word index took 200+ ms for the first read and now 1-2 ms for the rest.
