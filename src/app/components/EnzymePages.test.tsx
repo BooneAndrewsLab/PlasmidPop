@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { type CutSite, SeqDocument, activeEnzymes, getEnzyme } from '@/core';
 
@@ -359,20 +359,17 @@ describe('the Table page (item 133, E5)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Recognition site in REBASE notation' }), {
       target: { value: 'G^AATT_C' },
     });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Save enzyme' }));
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    expect(screen.getByText(/Plus 1 of your own/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save enzyme' }));
+    // The save goes through IndexedDB, so wait for what it changes rather
+    // than for a fixed time: a slow machine lands the update after any sleep
+    // and outside act (#499).
+    expect(await screen.findByText(/Plus 1 of your own/)).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /^Table/ })).toHaveTextContent('1');
     const list = screen.getByText('Your enzymes:').parentElement;
     if (list === null) throw new Error('no list');
     expect(list).toHaveTextContent('MyEco');
-    await act(async () => {
-      fireEvent.click(within(list).getByRole('button', { name: 'Remove' }));
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    expect(screen.queryByText('Your enzymes:')).toBeNull();
+    fireEvent.click(within(list).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByText('Your enzymes:')).toBeNull());
     expect(screen.getByRole('tab', { name: /^Table/ })).not.toHaveTextContent('1');
     expect(activeEnzymes().some((e) => e.name === 'MyEco')).toBe(false);
   });
