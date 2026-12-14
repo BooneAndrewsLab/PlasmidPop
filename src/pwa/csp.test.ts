@@ -179,6 +179,47 @@ describe('the policy written into index.html', () => {
     expect(directive(cspFor(html, opts(null)), 'style-src')).toContain(cspHash(style));
   });
 
+  it('hashes a script whose end tag has an attribute, and mixed-case tags', () => {
+    const page = '<head><ScRiPt>let c = 3;</script foo="bar"><sTyLe>b{}</STYLE x=y></head>';
+    const policy = cspFor(page, opts(null));
+    expect(directive(policy, 'script-src')).toContain(sha('let c = 3;'));
+    expect(directive(policy, 'style-src')).toContain(sha('b{}'));
+  });
+
+  it('hashes neither a script nor a style that sits inside a comment', () => {
+    const page =
+      '<head><!-- <script>evil()</script> <style>x{}</style> --><script>real()</script></head>';
+    const policy = cspFor(page, opts(null));
+    expect(directive(policy, 'script-src')).toContain(sha('real()'));
+    expect(directive(policy, 'script-src')).not.toContain(sha('evil()'));
+    expect(directive(policy, 'style-src')).not.toContain(sha('x{}'));
+  });
+
+  it('keeps a tag-looking string inside a script as part of its text', () => {
+    const page = '<head><script>var s = "<style>q{}</style>";</script></head>';
+    const policy = cspFor(page, opts(null));
+    expect(directive(policy, 'script-src')).toContain(sha('var s = "<style>q{}</style>";'));
+    expect(directive(policy, 'style-src')).not.toContain(sha('q{}'));
+  });
+
+  it('skips a JSON data block however its type is quoted or cased', () => {
+    const page =
+      "<head><script type='Application/LD+JSON'>{}</script><script type=application/json>[]</script></head>";
+    expect(directive(cspFor(page, opts(null)), 'script-src')).toEqual([
+      "'self'",
+      "'wasm-unsafe-eval'",
+    ]);
+  });
+
+  it('ignores a charset meta that is only in a comment', () => {
+    const page = '<head><!-- <meta charset="x"> --><meta charset="utf-8"></head>';
+    const out = withCsp(page, opts(null));
+    expect(out.indexOf('Content-Security-Policy')).toBeGreaterThan(out.indexOf('utf-8'));
+    expect(() => withCsp('<head><!-- <meta charset="x"> --></head>', opts(null))).toThrow(
+      /charset/,
+    );
+  });
+
   it('sits right after the charset, before anything the policy governs', () => {
     const page = withCsp(html, opts(null));
     const at = page.indexOf('http-equiv="Content-Security-Policy"');

@@ -7,6 +7,8 @@
  */
 import { createHash } from 'node:crypto';
 
+import { parse, type DefaultTreeAdapterMap } from 'parse5';
+
 /** A third-party host the app fetches from: NCBI E-utilities. */
 export const NCBI_ORIGIN = 'https://eutils.ncbi.nlm.nih.gov';
 
@@ -84,11 +86,42 @@ export function cspDirectives(parts: CspParts): string[] {
   ];
 }
 
-const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi;
-const INLINE_STYLE = /<style\b[^>]*>([\s\S]*?)<\/style\b[^>]*>/gi;
 /** A script the browser does not run (JSON-LD and other data blocks). */
-const DATA_BLOCK = /\btype\s*=\s*["']?application\/(?:ld\+)?json/i;
-const CHARSET = /<meta\s+charset=[^>]*>/i;
+const DATA_BLOCK = /^\s*application\/(?:ld\+)?json/i;
+
+type Node = DefaultTreeAdapterMap['node'];
+type Element = DefaultTreeAdapterMap['element'];
+
+function isElement(node: Node): node is Element {
+  return 'tagName' in node;
+}
+
+/** The page's elements in document order, template contents included. */
+function* elementsOf(node: Node): Generator<Element> {
+  if (isElement(node)) {
+    yield node;
+    if ('content' in node) yield* elementsOf(node.content);
+  }
+  if ('childNodes' in node) for (const child of node.childNodes) yield* elementsOf(child);
+}
+
+/** The text a script or style element holds, as the browser hashes it. */
+function textOf(el: Element): string {
+  return el.childNodes.map((c) => ('value' in c ? c.value : '')).join('');
+}
+
+const attr = (el: Element, name: string): string | undefined =>
+  el.attrs.find((a) => a.name === name)?.value;
+
+/**
+ * The page is read with a real HTML parser (parse5, a dependency of jsdom, so
+ * already installed; build-time only), not with regular expressions: tag
+ * matching by regex kept leaking edge cases (#501), such as end tags with
+ * attributes or whitespace, any case, and tags inside comments.
+ */
+function parseHtml(html: string): DefaultTreeAdapterMap['document'] {
+  return parse(html, { sourceCodeLocationInfo: true });
+}
 
 export interface CspOptions {
   readonly matomo: string | null;
@@ -99,12 +132,15 @@ export interface CspOptions {
 /** The policy for a page: its own inline scripts and styles are hashed as found. */
 export function cspFor(html: string, opts: CspOptions): string {
   const scriptHashes: string[] = [];
-  for (const m of html.matchAll(INLINE_SCRIPT)) {
-    const attrs = m[1] ?? '';
-    if (/\bsrc\s*=/.test(attrs) || DATA_BLOCK.test(attrs)) continue;
-    scriptHashes.push(cspHash(m[2] ?? ''));
+  const styleHashes: string[] = [];
+  for (const el of elementsOf(parseHtml(html))) {
+    if (el.tagName === 'script') {
+      if (attr(el, 'src') !== undefined || DATA_BLOCK.test(attr(el, 'type') ?? '')) continue;
+      scriptHashes.push(cspHash(textOf(el)));
+    } else if (el.tagName === 'style') {
+      styleHashes.push(cspHash(textOf(el)));
+    }
   }
-  const styleHashes = [...html.matchAll(INLINE_STYLE)].map((m) => cspHash(m[1] ?? ''));
   for (const style of opts.extraStyles ?? []) styleHashes.push(cspHash(style));
   return cspDirectives({ scriptHashes, styleHashes, matomo: opts.matomo }).join('; ');
 }
@@ -115,9 +151,11 @@ export function cspFor(html: string, opts: CspOptions): string {
  * last, on the HTML as it will be served: a hash is of the exact inline text.
  */
 export function withCsp(html: string, opts: CspOptions): string {
-  const charset = CHARSET.exec(html);
-  if (charset === null) throw new Error('index.html has no <meta charset> to put the CSP after');
-  const at = charset.index + charset[0].length;
+  const charset = [...elementsOf(parseHtml(html))].find(
+    (el) => el.tagName === 'meta' && attr(el, 'charset') !== undefined,
+  );
+  const at = charset?.sourceCodeLocation?.endOffset;
+  if (at === undefined) throw new Error('index.html has no <meta charset> to put the CSP after');
   const tag = `\n    <meta http-equiv="Content-Security-Policy" content="${cspFor(html, opts)}" />`;
   return html.slice(0, at) + tag + html.slice(at);
 }

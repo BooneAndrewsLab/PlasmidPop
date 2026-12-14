@@ -25,6 +25,11 @@ GitHub Pages sets no response headers, so the policy is a
 (`plasmidpop-csp`) writes it into the built `index.html`, right after the
 charset declaration so that it is in force before any script, style or link.
 
+The page is read with parse5 (build-time devDependency), not with regular
+expressions: tag matching by regex kept drawing CodeQL `bad-tag-filter`
+alerts (#501), and the parser gets end tags with attributes, any case and
+tags in comments right by construction.
+
 - **Build only.** The dev server injects inline scripts and styles of its
   own (React refresh, CSS hot reload); `npm run dev` has no policy.
   `npm run build && npm run preview` is how to see it.
