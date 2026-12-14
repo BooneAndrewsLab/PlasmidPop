@@ -155,8 +155,11 @@ function isSecondaryBand(lane: GelLane, band: GelBand): boolean {
   return secondary !== undefined && band.fragments.every((f) => secondary.includes(f));
 }
 
-/** How much of its brightness a secondary band keeps. */
-const SECONDARY_DIM = 0.6;
+/**
+ * How much of its brightness a secondary band's fill keeps. Only the fill is
+ * dimmed: the dashed outline stays at full strength so it can be seen (#496).
+ */
+const SECONDARY_DIM = 0.45;
 
 interface Props {
   /**
@@ -219,6 +222,8 @@ export function Gel({ lanes, scale = 1 }: Props) {
           last.profile.bands.map((b) => laneY(b.length, options)),
           'push',
         );
+
+  const hasSecondary = lanes.some((l) => l.profile.bands.some((b) => isSecondaryBand(l, b)));
 
   return (
     <figure className="gel">
@@ -291,7 +296,8 @@ export function Gel({ lanes, scale = 1 }: Props) {
                       y={y - BAND_H / 2}
                       width={laneW}
                       height={BAND_H}
-                      opacity={(intensity[i] ?? 1) * (secondary ? SECONDARY_DIM : 1)}
+                      opacity={secondary ? undefined : (intensity[i] ?? 1)}
+                      fillOpacity={secondary ? (intensity[i] ?? 1) * SECONDARY_DIM : undefined}
                     />
                     {/* A label pushed clear of its neighbour is joined back to
                         its own band, or the lane reads as one band short and
@@ -410,6 +416,14 @@ export function Gel({ lanes, scale = 1 }: Props) {
             </select>
           </label>
         </span>
+        {hasSecondary && (
+          <span className="gel__legend">
+            <svg className="gel__legend-swatch" viewBox="0 0 14 6" aria-hidden="true">
+              <rect className="gel__legend-band" x={1} y={1} width={12} height={4} />
+            </svg>
+            Dashed outline: a predicted secondary product, fainter than a designed one.
+          </span>
+        )}
         Calculated, not measured: band positions and how brightly each one stains are a model of a{' '}
         {gelAgarose} % gel.
       </figcaption>

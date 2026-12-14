@@ -160,9 +160,14 @@ describe('Gel', () => {
       <Gel lanes={[{ profile: gelProfile([4321, 1234]), label: 'PCR' }]} />,
     );
     const [, unmarked] = sampleBands(plain);
-    const [wanted, faint] = sampleBands(container);
-    expect(faint?.opacity).toBeLessThan(unmarked?.opacity ?? 0);
-    expect(faint?.opacity).toBeGreaterThan(0);
+    const [wanted] = sampleBands(container);
+    // Only the fill is dimmed; the dashed outline keeps its full strength (#496).
+    const faintEl = marked[0];
+    const fill = Number(faintEl?.getAttribute('fill-opacity'));
+    expect(fill).toBeGreaterThan(0);
+    expect(fill).toBeLessThan(unmarked?.opacity ?? 0);
+    expect(faintEl?.getAttribute('opacity')).toBeNull();
+    expect(screen.getByText(/Dashed outline: a predicted secondary product/)).toBeInTheDocument();
     expect(wanted?.opacity).toBe(sampleBands(plain)[0]?.opacity);
     expect(
       screen.getByRole('group', { name: /^PCR: 4,321, 1,234 \(secondary\) bp/ }),

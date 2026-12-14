@@ -265,7 +265,8 @@ the wrong places.
   weaker site, and the panel looks for those on the template too: when two
   of them, or one and a listed site, face each other, a warning under the
   list gives the product's size and its two sites, and the gel draws it as a
-  fainter band with a dashed edge. Such a band cannot be shown, shelved or
+  band with a dim fill and a bright dashed outline (a line under the gel
+  explains it). Such a band cannot be shown, shelved or
   opened; it is a product to avoid, not one to use. The rule, and what the
   check cannot see (anything outside the template: use Primer-BLAST for a
   genome), are in

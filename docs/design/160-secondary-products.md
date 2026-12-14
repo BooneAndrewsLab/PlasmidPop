@@ -196,8 +196,12 @@ gels.
   none, as the panel says nothing of dimers when there are none. A
   secondary band is not a product to show, shelve or open.
 - **Gel**: `GelLane.secondary` names the lengths that are secondary. A
-  band made only of those is drawn at 0.6 of its brightness with a dashed
-  edge, named "predicted secondary product" on hover and "(secondary)" in
+  band made only of those is drawn with its fill at 0.45 of its brightness
+  and a full-strength 1-unit outline dashed 4 on, 2.5 off (#496: at 0.6
+  opacity on the whole rect, with a 0.5 outline dashed 2/1.5, the dashes
+  were lost on a 3.4-unit band; only the fill is dimmed now, the slab is
+  dark in both themes). A line under the gel with a swatch explains the
+  dashes when any lane has one. The band is named "predicted secondary product" on hover and "(secondary)" in
   the gel's accessible name, and is not a button.
 
 Wording of a product: `1,310 bp: Forward → 3,230–3,253 (24 of 24 nt, ΔG

@@ -680,8 +680,10 @@ Here the forward primer makes the band alone: its own site, and a second
 one on the other strand where 20 of its bases anneal with four mismatches.
 The weaker the ΔG of a product's weaker site, the less likely the band; a
 higher annealing temperature is the usual remedy, and another pair the
-sure one. On the gels a predicted secondary product is a fainter band with
-a dashed edge, named as such when pointed at.
+sure one. On the gels a predicted secondary product is a band with a dim fill and a bright,
+coarsely dashed outline, so it reads as "possible" beside a solid, designed
+band; a line under the gel says so, and the band is named as such when
+pointed at.
 
 **No secondary product predicted on this document** means what it says and
 no more. Only the document is searched. Sites in a genome, in a

@@ -5252,11 +5252,32 @@ button {
   fill: var(--gel-band);
 }
 
-/* A predicted secondary PCR product (#364): fainter, and dashed at its edge. */
-.gel__band--secondary {
+/* A predicted secondary PCR product (#364, #496): a dim fill with a full-strength,
+   coarsely dashed outline (the slab is dark in both themes). */
+.gel__band--secondary,
+.gel__legend-band {
   stroke: var(--gel-band);
-  stroke-width: 0.5;
-  stroke-dasharray: 2 1.5;
+  stroke-width: 1;
+  stroke-dasharray: 4 2.5;
+}
+
+.gel__legend {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.gel__legend-band {
+  fill: var(--gel-band);
+  fill-opacity: 0.45;
+}
+
+.gel__legend-swatch {
+  width: 28px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--gel-surface);
+  border-radius: 2px;
 }
 
 .secondary {
