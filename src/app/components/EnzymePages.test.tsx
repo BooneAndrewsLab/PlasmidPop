@@ -369,7 +369,9 @@ describe('the Table page (item 133, E5)', () => {
     if (list === null) throw new Error('no list');
     expect(list).toHaveTextContent('MyEco');
     fireEvent.click(within(list).getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(screen.queryByText('Your enzymes:')).toBeNull());
+    await waitFor(() => {
+      expect(screen.queryByText('Your enzymes:')).toBeNull();
+    });
     expect(screen.getByRole('tab', { name: /^Table/ })).not.toHaveTextContent('1');
     expect(activeEnzymes().some((e) => e.name === 'MyEco')).toBe(false);
   });
