@@ -11,15 +11,14 @@ import type { CdsTranslation } from '../core/analysis/cdsTranslation';
 import { type Range, rangePieces } from '../core/range';
 
 import type { AlphaFoldModel } from './alphafold';
+import { type IndelMap, mapIndel } from './indel';
+import { allowedSubstitutions } from './limits';
+
+export { allowedSubstitutions };
 
 /** The protein as the model would know it: a trailing stop is not a residue. */
 export function proteinOf(translation: CdsTranslation): string {
   return translation.protein.endsWith('*') ? translation.protein.slice(0, -1) : translation.protein;
-}
-
-/** Substitutions tolerated as "the same protein, mutated": 2 % of its length, at least 1. */
-export function allowedSubstitutions(length: number): number {
-  return Math.max(1, Math.floor(length * 0.02));
 }
 
 export type ModelMatch =
@@ -29,6 +28,12 @@ export type ModelMatch =
       readonly substitutions: readonly number[];
       /** Added to a document residue number to give the model's residue number. */
       readonly offset: number;
+      /**
+       * Present when an in-frame insertion or deletion changed the length
+       * (#506): which residues still have a counterpart, and what has none.
+       * Absent when the protein has the model's length.
+       */
+      readonly indel?: IndelMap;
     }
   | { readonly kind: 'mismatch'; readonly reason: string };
 
@@ -57,6 +62,35 @@ export function matchModel(
   return { kind: 'match', substitutions, offset: model.uniprotStart - 1 };
 }
 
+/**
+ * `matchModel`, and for a protein of another length the alignment of an
+ * in-frame insertion or deletion (or a frameshift, followed as far as it
+ * matches) to the model (#506). A protein that shares too little with the
+ * model at its ends is still refused, with `matchModel`'s reason.
+ */
+export function matchModelWithIndels(
+  protein: string,
+  model: Pick<AlphaFoldModel, 'sequence' | 'uniprotStart'>,
+): ModelMatch {
+  const same = matchModel(protein, model);
+  if (same.kind === 'match' || protein.length === model.sequence.length) return same;
+  const mapping = mapIndel(protein, model.sequence);
+  if (mapping === null) return same;
+  return {
+    kind: 'match',
+    substitutions: mapping.substitutions,
+    offset: model.uniprotStart - 1,
+    indel: mapping.map,
+  };
+}
+
+/** The model sequence's residue (1-based, before the offset) a protein residue sits against; `null` when none. */
+function modelSequenceResidue(match: ModelMatch & { kind: 'match' }, own: number): number | null {
+  if (match.indel === undefined) return own;
+  const mapped = match.indel.toModel[own - 1];
+  return mapped === undefined || mapped === 0 ? null : mapped;
+}
+
 /** A residue the document's protein has changed from the model's: `Ala78Val` reads from, number, to. */
 export interface ChangedResidue {
   /** 1-based, in the document's protein. */
@@ -67,9 +101,9 @@ export interface ChangedResidue {
 
 /**
  * The substitutions of a matched protein against the model's sequence, with
- * the amino acid each side has. The model is taken as the unedited protein;
- * insertions, deletions and frameshifts change the length, so they never
- * match and nothing is mapped.
+ * the amino acid each side has. The model is taken as the unedited protein.
+ * Residues an insertion or deletion left without a counterpart are not
+ * substitutions: see `deletedResidues` and the match's `indel`.
  */
 export function changedResidues(
   protein: string,
@@ -77,11 +111,27 @@ export function changedResidues(
   model: Pick<AlphaFoldModel, 'sequence'>,
 ): ChangedResidue[] {
   if (match.kind !== 'match') return [];
-  return match.substitutions.map((n) => ({
-    number: n,
-    from: model.sequence.charAt(n - 1),
-    to: protein.charAt(n - 1),
-  }));
+  const out: ChangedResidue[] = [];
+  for (const n of match.substitutions) {
+    const modelResidue = modelSequenceResidue(match, n);
+    if (modelResidue === null) continue;
+    out.push({
+      number: n,
+      from: model.sequence.charAt(modelResidue - 1),
+      to: protein.charAt(n - 1),
+    });
+  }
+  return out;
+}
+
+/** Model residues (1-based, in the model's own numbering) an edit deleted, ascending. */
+export function deletedResidues(match: ModelMatch): number[] {
+  if (match.kind !== 'match' || match.indel === undefined) return [];
+  const out: number[] = [];
+  for (const span of match.indel.deleted) {
+    for (let r = span.from; r <= span.to; r++) out.push(r + match.offset);
+  }
+  return out;
 }
 
 /**
@@ -118,10 +168,30 @@ export function residuesInProteinSelection(selection: Range, length: number): nu
   return out;
 }
 
-/** Document residue numbers as model residue numbers, for a `match`. */
+/**
+ * Document residue numbers as model residue numbers, for a `match`. A residue
+ * with no position in the model (inserted, or past a frameshift) is left out.
+ */
 export function toModelResidues(match: ModelMatch, residues: readonly number[]): number[] {
   if (match.kind !== 'match') return [];
-  return residues.map((r) => r + match.offset);
+  const out: number[] = [];
+  for (const r of residues) {
+    const mapped = modelSequenceResidue(match, r);
+    if (mapped !== null) out.push(mapped + match.offset);
+  }
+  return out;
+}
+
+/**
+ * The protein's residue (1-based) a model residue (the model's own numbering)
+ * stands for, or `null` when it has none or the proteins do not match.
+ */
+export function proteinResidueOf(match: ModelMatch, modelResidue: number): number | null {
+  if (match.kind !== 'match') return null;
+  const seq = modelResidue - match.offset;
+  if (match.indel === undefined) return seq >= 1 ? seq : null;
+  const at = match.indel.toModel.indexOf(seq);
+  return seq >= 1 && at >= 0 ? at + 1 : null;
 }
 
 /**

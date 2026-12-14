@@ -26,12 +26,22 @@ export interface PickedResidue {
  * The label of a picked residue: its name and number, the protein's own
  * number when the model's differs (`offset` is the model number less the
  * protein's; `null` when the two cannot be matched), and its confidence.
+ * `protein` is the protein's residue itself when an insertion or deletion
+ * means the offset does not hold (#506): `null` when it has none.
  */
-export function describePick(pick: PickedResidue, offset: number | null, band: string): string {
+export function describePick(
+  pick: PickedResidue,
+  offset: number | null,
+  band: string,
+  protein?: number | null,
+): string {
   const name = pick.name.charAt(0).toUpperCase() + pick.name.slice(1).toLowerCase();
-  const own =
-    offset === null || offset === 0
-      ? ''
-      : ` (residue ${String(pick.number - offset)} of this protein)`;
+  let own = '';
+  if (protein === null) own = ' (no matching residue in this protein)';
+  else if (protein !== undefined) {
+    if (protein !== pick.number) own = ` (residue ${String(protein)} of this protein)`;
+  } else if (offset !== null && offset !== 0) {
+    own = ` (residue ${String(pick.number - offset)} of this protein)`;
+  }
   return `${name} ${String(pick.number)}${own} · pLDDT ${pick.plddt.toFixed(0)}, ${band}`;
 }
