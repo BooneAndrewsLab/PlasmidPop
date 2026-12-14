@@ -222,7 +222,8 @@ lastUsedAt`), a new table with no upgrade step. `src/storage/structureCache.ts`
   differs from the UniProt entry is marked too, which the guide says.
   Insertions, deletions and frameshifts change the length, so `matchModel`
   refuses them and nothing is mapped (the panel says the residues cannot be
-  matched); a prefix/suffix alignment was not built. Reverse-strand,
+  matched); the alignment that maps them was built afterwards (#506, below).
+  Reverse-strand,
   multi-segment and origin-spanning CDSs go through `translateCds` as before
   (tested on an edited two-segment CDS on each strand).
 - **Colour**: green `#00a651` (`CHANGED_COLOUR`), because the pLDDT bands use
@@ -307,3 +308,58 @@ lastUsedAt`), a new table with no upgrade step. `src/storage/structureCache.ts`
   the centre of the view (the marks after Centre on marks); a press, touch or
   scroll on the view stops it; off under `prefers-reduced-motion`; only while
   the canvas is visible.
+
+## Marks across an insertion, deletion or frameshift (#506)
+
+- **Where**: `src/structure/indel.ts` (the mapping and its words),
+  `matchModelWithIndels` in `residues.ts`. `matchModel` is unchanged and is
+  tried first, so a protein of the model's length takes the same path as
+  before; the panel and nothing else calls the new one. The UniProt candidate
+  search (`lookup.ts`) still calls `matchModel`, so it still ranks and accepts
+  only entries of the protein's own length: it does not guess at an indel in a
+  protein it is only searching for, and the user types the accession.
+- **Method.** Common prefix and suffix first. If they cover the whole shorter
+  protein it is a plain insertion or deletion, and the placement is exact.
+  Otherwise the stretch between them is aligned (`alignPairwise`, global,
+  BLOSUM62, BLAST gap costs: the core aligner, nothing new) when it is at most
+  250 000 cells, so it cannot stall the main thread; a larger one is left
+  unmapped. The aligned columns give the pairs, the substitutions among them
+  (at most 2 % of the model, the rule `matchModel` uses; more is an unmatched
+  stretch) and the gaps. Nothing is guessed about a protein that shares less
+  than 10 residues at its ends with the model (`MIN_SHARED`): it is refused
+  with `matchModel`'s length reason, so an unrelated protein that happens to
+  start with Met is never taken for a frameshift of the model.
+- **What is marked.** Selected residues map through the alignment; residues
+  with no counterpart are left out and counted ("N selected residues have no
+  position in the model"). Substitutions are green as before. A model residue
+  the edit deleted is green too (it is the edit's site, and an in-frame
+  deletion would otherwise mark nothing); an insertion is not drawn, since its
+  residues have no position and marking its neighbours would be a guess.
+  A click in the view selects the codon only when the model residue has a
+  protein residue (`proteinResidueOf`), and the picked residue's label uses it
+  instead of the fixed offset.
+- **Frameshift tail.** A suffix of fewer than 3 residues is a chance match, not
+  an anchor (one in twenty garbage tails ends in the model's last residue), so
+  the protein is followed to the first residue that differs, which is set
+  against the model's as the site (named and green), and the rest is reported
+  as not following the model. A protein cut short by a stop codon is the same
+  rule with nothing after the site, and reads as a deletion at the end. The
+  frameshift is recognised by its shape, not by the DNA: a compensating
+  frameshift with a long matching suffix is aligned as a stretch, and, when its
+  garbage window has more than a few differing columns, left unmatched between
+  its two ends.
+- **Repeats.** A pure insertion or deletion can sit anywhere from
+  `shorter - suffix` to `prefix` (one place when they are equal). When there is
+  more than one, the residues it could cover are left unmapped on both sides
+  (the residues of a run are the same amino acid, but which number a selection
+  falls on is not known), and the panel says the edit is in a repeat. The
+  aligner would pick one placement arbitrarily, so it is not used here.
+- **Tests**: `indel.test.ts` (insertion, deletion, same length unchanged,
+  frameshift, first and last residue, repeats, an aligned stretch, an
+  unalignable one, refusals, and an edited CDS read through `translateCds` on
+  each strand, in a join and across the origin), and the dialog test for
+  the origin-spanning CDS (a point mutant, and a codon deleted, with the
+  selection across the origin), an insertion and a frameshift.
+- **Not done**: no HGVS-style name for an insertion or deletion
+  (`p.Ser13_Val15del`) and no marking of the insertion's neighbours. Both are
+  displayed plainly instead.

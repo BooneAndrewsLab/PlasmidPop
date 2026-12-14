@@ -212,21 +212,46 @@ panel stays open (in the map’s place, or beside the editor) and reads the docu
 marks follow the selection and your edits; if the selection leaves every CDS,
 the last protein stays in view with no marks, and the panel says so, rather
 than keep marks that no longer describe the selection. They are marked only
-when the model's sequence is your protein: identical, or differing by a few
-substitutions. If the length differs, or the protein is not the model's, the
-panel says so and marks nothing rather than mark the wrong residue. Selecting
-the whole protein marks nothing.
+when the model's sequence is your protein: identical, differing by a few
+substitutions, or (below) with an insertion or deletion in it. If the protein
+is not the model's, the panel says so and marks nothing rather than mark the
+wrong residue. Selecting the whole protein marks nothing.
 
 **Marking a mutant.** The model's sequence (what UniProt has) is taken as the
 unedited protein. Where your CDS translates to a different amino acid, the
 residue is green, the legend says "Differs from the model", and the line above
 the view names it as `Ala78Val`: the model's amino acid, the residue number in
 your protein, yours (a fragment model adds its own number). A point mutant, or
-a few of them (up to 2 % of the length), is what this covers. An insertion, a
-deletion or a frameshift changes the length, so the protein no longer lines up
-with the model and the panel marks nothing; it cannot say which residues moved.
-A natural variant that differs from the UniProt entry is marked the same way:
-the comparison is with the model, not with your earlier edits.
+a few of them (up to 2 % of the length), is what this covers. A natural variant that differs from the UniProt entry is marked the same way: the comparison is with the model, not with your earlier edits.
+
+**An insertion, a deletion or a frameshift.** The protein then has another
+length than the model, so it is lined up with the model first: the residues
+both share at the start and the end settle a plain insertion or deletion, and a
+small stretch that differs on both sides is aligned with the pairwise aligner
+(protein scoring). What has a counterpart is marked and numbered as before. What
+cannot be mapped is said in the line above the view, and is never marked:
+
+- _Inserted residues_ have no position in the model ("3 residues inserted
+  (protein residues 13 to 15) have no position in the model"). If you selected
+  them, the panel says how many selected residues have no position.
+- _Deleted residues_ are the model's, so they are green, in the model's
+  numbering ("Deleted from the protein (green): model residues 13 to 15").
+- _A frameshift_ changes every residue after the first changed codon (so does a
+  new stop codon, which also shortens the protein). The protein is followed up to
+  the first residue that differs, which is named and green; the panel says the
+  rest "no longer follows the model" and leaves it unmarked. A protein cut short
+  by a stop codon is a deletion at the end.
+- _A repeat_ (the same residues several times in a row) hides where an
+  insertion or deletion sits: the residues it could have moved over are left
+  unmarked, and the panel says the edit is in a repeat.
+- _A stretch too different_ to line up (more than a few substitutions between
+  the matching ends, or too long to align in the page) is left unmarked.
+
+A protein that shares less than ten residues at its ends with the model, or
+differs everywhere, is still not the model's, and the panel says so. The list
+of UniProt entries still ranks by the same number of residues as your protein,
+so for a protein with an insertion type the accession (or pick the entry) and
+press Fetch.
 
 **The context block.** Under the view, for the residue you clicked (else the
 first changed residue, else a single selected residue): its pLDDT; how exposed
@@ -259,7 +284,7 @@ which helps with a few bench decisions:
 **What it cannot tell you.** The model is the wild-type protein. It does not
 predict what your mutation does, and neither do the marks or the context block:
 a point mutant folds in the model exactly as the wild type does, and AlphaFold-type predictors are not reliable at showing
-the effect of one substitution. It is weak for disordered regions, complexes,
+the effect of one substitution. Likewise an insertion, a deletion or a frameshift is shown against the unchanged fold: the green residues say where the protein differs, not how it folds with the change. It is weak for disordered regions, complexes,
 ligands and multimers, and it needs a UniProt entry, so a synthetic or heavily
 engineered protein may have none. Treat it as context for a decision, not as
 evidence that a mutant will work.

@@ -39,9 +39,12 @@ import {
   type ModelMatch,
   changedResidues,
   codonRange,
-  matchModel,
+  deletedResidues,
+  matchModelWithIndels,
+  proteinResidueOf,
   toModelResidues,
 } from '@/structure/residues';
+import { describeIndels } from '@/structure/indel';
 import { type StructureTarget, structureTarget } from '@/structure/target';
 import {
   CHANGED_COLOUR,
@@ -201,7 +204,7 @@ function StructurePanel({ pane }: { readonly pane: boolean }) {
   // before; its box is laid out from the start, so 3Dmol sizes itself to it.
   const model = loaded?.model ?? null;
   const match = useMemo<ModelMatch | null>(
-    () => (model === null || target === null ? null : matchModel(target.protein, model)),
+    () => (model === null || target === null ? null : matchModelWithIndels(target.protein, model)),
     [model, target],
   );
   const changed = useMemo<readonly ChangedResidue[]>(
@@ -216,15 +219,20 @@ function StructurePanel({ pane }: { readonly pane: boolean }) {
       match === null || target === null || held ? [] : toModelResidues(match, target.residues),
     [match, target, held],
   );
+  // What differs from the model, as the view numbers it: the substituted
+  // residues and, for an in-frame deletion, the model residues now missing.
   const changedModel = useMemo(
     () =>
       match === null
         ? []
-        : toModelResidues(
-            match,
-            changed.map((c) => c.number),
-          ),
-    [match, changed],
+        : [
+            ...toModelResidues(
+              match,
+              changed.map((c) => c.number),
+            ),
+            ...(held ? [] : deletedResidues(match)),
+          ].sort((a, b) => a - b),
+    [match, changed, held],
   );
   const offset = match?.kind === 'match' ? match.offset : null;
   // The residue clicked in the view is selected in the sequence view, to find
@@ -232,7 +240,8 @@ function StructurePanel({ pane }: { readonly pane: boolean }) {
   const pickRef = useRef<(residue: PickedResidue) => void>(() => undefined);
   const selectPicked = (residue: PickedResidue): void => {
     if (doc === null || target === null || offset === null || held) return;
-    const own = residue.number - offset;
+    const own = match === null ? null : proteinResidueOf(match, residue.number);
+    if (own === null) return;
     let range: Range | null = null;
     if (target.kind === 'protein') {
       range = own >= 1 && own <= target.protein.length ? { start: own - 1, end: own } : null;
@@ -257,7 +266,8 @@ function StructurePanel({ pane }: { readonly pane: boolean }) {
   const subjectChange =
     subject === undefined || offset === null
       ? null
-      : (changed.find((c) => c.number + offset === subject) ?? null);
+      : (changed.find((c) => match !== null && toModelResidues(match, [c.number])[0] === subject) ??
+        null);
   const context = useMemo(
     () =>
       parsed === null || subject === undefined ? null : contextFor(parsed, subject, subjectChange),
@@ -753,6 +763,9 @@ function StructurePanel({ pane }: { readonly pane: boolean }) {
                             picked,
                             match?.kind === 'match' ? match.offset : null,
                             plddtBand(picked.plddt).short,
+                            match?.kind === 'match' && match.indel !== undefined
+                              ? proteinResidueOf(match, picked.number)
+                              : undefined,
                           )}
                         </p>
                       )}
@@ -927,17 +940,40 @@ function matchNote(
     .map(
       (c) =>
         substitutionName(c.from, c.to, c.number) +
-        (offset === 0 ? '' : ` (model residue ${String(c.number + offset)})`),
+        (offset === 0 ? '' : ` (model residue ${String(toModelResidues(match, [c.number])[0])})`),
     );
   const more = changed.length - names.length;
   const same =
-    match.substitutions.length === 0
+    match.substitutions.length === 0 && match.indel === undefined
       ? 'The protein is the model’s sequence.'
-      : held
-        ? `The protein differs from the model at ${String(match.substitutions.length)} residue${match.substitutions.length > 1 ? 's' : ''}.`
-        : `Differs from the model (green): ${names.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`;
+      : changed.length === 0 && match.indel !== undefined
+        ? 'The protein is not the length of the model, so its residues are matched where they can be.'
+        : held
+          ? `The protein differs from the model at ${String(changed.length)} residue${changed.length > 1 ? 's' : ''}.`
+          : `Differs from the model (green): ${names.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`;
+  const indels = match.indel === undefined ? [] : describeIndels(match.indel, offset);
+  const placed =
+    match.indel === undefined
+      ? target.residues
+      : target.residues.filter((r) => hasPosition(match, r));
+  const lost = held ? 0 : target.residues.length - placed.length;
+  const notes = [
+    ...(held ? [] : indels),
+    ...(lost > 0
+      ? [
+          `${String(lost)} selected residue${lost > 1 ? 's have' : ' has'} no position in the model, so ${lost > 1 ? 'are' : 'is'} not marked.`,
+        ]
+      : []),
+  ].join(' ');
+  const tail = notes === '' ? '' : ` ${notes}`;
   if (held) return `${same} The selection is outside this protein, so nothing is marked.`;
-  return target.residues.length > 0
-    ? `${same} Residues ${describeResidues(target.residues)} are marked in magenta.`
-    : `${same} Select residues in the editor to mark them.`;
+  if (target.residues.length === 0)
+    return `${same}${tail} Select residues in the editor to mark them.`;
+  return placed.length > 0
+    ? `${same}${tail} Residues ${describeResidues(placed)} are marked in magenta.`
+    : `${same}${tail}`;
+}
+
+function hasPosition(match: ModelMatch, residue: number): boolean {
+  return toModelResidues(match, [residue]).length > 0;
 }

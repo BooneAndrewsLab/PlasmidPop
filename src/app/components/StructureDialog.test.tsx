@@ -625,3 +625,158 @@ describe('describePick', () => {
     );
   });
 });
+
+describe('describePick with an insertion or deletion', () => {
+  it('names the protein’s own residue, or says it has none', () => {
+    const pick = { name: 'GLY', number: 25, plddt: 48.6 };
+    expect(describePick(pick, 0, 'very low', 22)).toBe(
+      'Gly 25 (residue 22 of this protein) · pLDDT 49, very low',
+    );
+    expect(describePick(pick, 0, 'very low', 25)).toBe('Gly 25 · pLDDT 49, very low');
+    expect(describePick(pick, 0, 'very low', null)).toBe(
+      'Gly 25 (no matching residue in this protein) · pLDDT 49, very low',
+    );
+  });
+});
+
+describe('StructureDialog with an edit that changes the length (#506)', () => {
+  // MKGAVLPQTYIDCHFN then a stop, as codons.
+  const CODONS = [
+    'ATG',
+    'AAA',
+    'GGG',
+    'GCC',
+    'GTG',
+    'TTG',
+    'CCC',
+    'CAA',
+    'ACC',
+    'TAC',
+    'ATC',
+    'GAC',
+    'TGC',
+    'CAC',
+    'TTC',
+    'AAC',
+  ];
+  const MODEL = 'MKGAVLPQTYIDCHFN';
+  const XREF = [{ name: 'db_xref', value: 'UniProtKB/Swiss-Prot:P69905' }];
+
+  /** A document whose CDS is `edited`, rotated so the origin falls `k` bases into it (`k` 0: linear). */
+  function open(edited: string, k: number): number {
+    const l = edited.length;
+    const circular = k > 0;
+    const sequence = circular ? edited.slice(k) + edited.slice(0, k) : edited;
+    const segments = circular
+      ? [rangeSegment(l - k, l), rangeSegment(0, l - k)]
+      : [rangeSegment(0, l)];
+    const d = SeqDocument.create({
+      name: 'p',
+      sequence,
+      topology: circular ? 'circular' : 'linear',
+      features: [createFeature({ id: 'c', type: 'CDS', name: 'hba', segments, qualifiers: XREF })],
+    });
+    act(() => {
+      editorStore.openDocument(d);
+    });
+    return l;
+  }
+  async function fetchModel(): Promise<void> {
+    stubFetch(MODEL);
+    render(<StructureDialog />);
+    act(() => {
+      editorStore.requestStructure();
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Fetch' }));
+  }
+
+  beforeEach(async () => {
+    await clearStructureCache(getDb());
+    vi.clearAllMocks();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    act(() => {
+      editorStore.dismissStructure();
+      while (editorStore.getState().documents.length > 0) editorStore.closeDocument();
+    });
+  });
+
+  it('marks a selection across the origin of a circular CDS, and a point mutant there', async () => {
+    // Gln 8 is His in the document; the origin is 6 bases into the CDS, so the
+    // selection of residues 2 and 3 wraps it.
+    const edited = `${CODONS.map((c, i) => (i === 7 ? 'CAC' : c)).join('')}TAA`;
+    const l = open(edited, 6);
+    act(() => {
+      editorStore.setSelection({ start: l - 3, end: l + 3 });
+    });
+    await fetchModel();
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([2, 3], [8]);
+    });
+    expect(screen.getByText(/Differs from the model \(green\): Gln8His/)).toBeInTheDocument();
+    expect(screen.getByText(/Residues 2 to 3 are marked in magenta/)).toBeInTheDocument();
+  });
+
+  it('marks across the origin of a circular CDS with a codon deleted, and names the deletion', async () => {
+    // Leu 6 deleted: the origin is 30 bases in, so residues 10 and 11 of the
+    // document (model 11 and 12) straddle it.
+    const edited = `${CODONS.filter((_, i) => i !== 5).join('')}TAA`;
+    const l = open(edited, 30);
+    act(() => {
+      editorStore.setSelection({ start: l - 3, end: l + 3 });
+    });
+    await fetchModel();
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([11, 12], [6]);
+    });
+    expect(
+      screen.getByText(/Deleted from the protein \(green\): model residues 6\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Residues 10 to 11 are marked in magenta/)).toBeInTheDocument();
+    expect(screen.getByText('Differs from the model')).toBeInTheDocument();
+  });
+
+  it('says an inserted residue has no position in the model and marks nothing for it', async () => {
+    // Trp inserted after Asp 12: document residue 13 is it.
+    const edited = `${CODONS.slice(0, 12).join('')}TGG${CODONS.slice(12).join('')}TAA`;
+    open(edited, 0);
+    act(() => {
+      editorStore.setSelection({ start: 36, end: 39 });
+    });
+    await fetchModel();
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([], []);
+    });
+    expect(
+      screen.getByText(/1 residue inserted \(protein residues 13\) has no position in the model/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/1 selected residue has no position in the model, so is not marked/),
+    ).toBeInTheDocument();
+    // A residue after the insertion is the model's, one earlier.
+    act(() => {
+      editorStore.setSelection({ start: 39, end: 42 });
+    });
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([13], []);
+    });
+  });
+
+  it('follows a frameshift as far as it matches and says the tail cannot be matched', async () => {
+    // A base inserted in the codon of Cys 13: the first twelve residues are the model's.
+    const edited = `${CODONS.slice(0, 12).join('')}TGGC${CODONS.slice(13).join('')}TAA`;
+    open(edited, 0);
+    act(() => {
+      editorStore.setSelection({ start: 3, end: 6 });
+    });
+    await fetchModel();
+    await waitFor(() => {
+      expect(viewer.highlight).toHaveBeenLastCalledWith([2], [13]);
+    });
+    expect(screen.getByText(/Differs from the model \(green\): Cys13Trp/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/After residue 13 the protein no longer follows the model/),
+    ).toBeInTheDocument();
+  });
+});
