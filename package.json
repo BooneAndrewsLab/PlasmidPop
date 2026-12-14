@@ -37,7 +37,7 @@
   "dependencies": {
     "3dmol": "^3.0.0",
     "dexie": "^4.4.7",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "jspdf": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
