@@ -37,11 +37,11 @@
   "dependencies": {
     "3dmol": "^3.0.0",
     "dexie": "^4.4.7",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "jspdf": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "svg2pdf.js": "^2.9.0",
+    "svg2pdf.js": "^2.10.0",
     "xz-decompress": "^0.2.3"
   },
   "devDependencies": {
